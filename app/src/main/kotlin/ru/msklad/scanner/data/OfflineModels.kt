@@ -20,7 +20,19 @@ data class PendingLine(
     val name: String,
     val quantity: Double,
     val uom: String,
+    /**
+     * Метка исхода доставки строки в МойСклад (1.8.0).
+     *
+     * `null` — строку ещё не отправляли или сервер её точно не принял.
+     * Заполняется в момент отправки: [Delivery.before] — сколько товара было в документе до отправки,
+     * [Delivery.expect] — сколько должно было стать. Нужна, чтобы отличить «сервер применил, но отчёт
+     * ещё не показал» от настоящего расхождения остатков: пока метка стоит, сервер *мог* применить строку.
+     */
+    val delivery: Delivery? = null,
 )
+
+/** Метка исхода доставки строки: см. [PendingLine.delivery]. */
+data class Delivery(val before: Double, val expect: Double)
 
 /**
  * Локальный снимок остатков + очередь неотправленных позиций.
@@ -46,6 +58,20 @@ data class OfflineSnapshot(
     val targetTotal: Double = 0.0,
     val items: List<OfflineItem> = emptyList(),
     val pending: List<PendingLine> = emptyList(),
+    /**
+     * Момент, на который сняты остатки (1.8.0). Пустая строка — снапшот снят старой версией
+     * приложения: для сверки такой снапшот считается устаревшим (см. [HybridTuning.STOCK_TRUST_MS]).
+     *
+     * Тип `String?`, а не `String = ""`, намеренно: Gson не вызывает конструктор Kotlin и кладёт в
+     * отсутствующий ключ `null`. Нормализацию делает [SnapshotCodec.decode].
+     */
+    val stockMoment: String? = null,
+    /** Строки очереди без href товара: они не отправляются и не теряются молча (1.8.0). */
+    val unreadable: Int = 0,
+    /** Склад-источник документа: нужен фоновому циклу сверки (1.8.0). `null` у старых снапшотов. */
+    val sourceHref: String? = null,
+    /** Склад-получатель документа (только для перемещения). `null` у старых снапшотов. */
+    val targetHref: String? = null,
 ) {
     val hasData: Boolean get() = items.isNotEmpty()
 
@@ -110,6 +136,23 @@ data class OfflineSnapshot(
         }
         return copy(pending = updated)
     }
+
+    /** Проставляет (или сбрасывает) метку исхода доставки строки очереди. */
+    fun withDelivery(line: PendingLine, delivery: Delivery?): OfflineSnapshot {
+        var changed = false
+        val updated = pending.map { old ->
+            if (old.type == line.type && old.productHref == line.productHref) {
+                changed = true
+                old.copy(delivery = delivery)
+            } else {
+                old
+            }
+        }
+        return if (changed) copy(pending = updated) else this
+    }
+
+    /** Строки, которые вообще можно отправлять: без href товара они не уходят (см. [unreadable]). */
+    val sendable: List<PendingLine> get() = pending.filter { it.productHref.isNotBlank() }
 
     fun withoutPending(type: DocumentType, href: String): OfflineSnapshot =
         copy(pending = pending.filterNot { it.type == type && it.productHref == href })

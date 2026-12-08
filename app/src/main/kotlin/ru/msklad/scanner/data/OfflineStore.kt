@@ -18,8 +18,8 @@ class OfflineStore(context: Context) {
     private val gson = Gson()
 
     fun load(): OfflineSnapshot = runCatching {
-        prefs.getString(KEY_SNAPSHOT, null)?.let { gson.fromJson(it, OfflineSnapshot::class.java) }
-    }.getOrNull() ?: OfflineSnapshot()
+        SnapshotCodec.decode(gson, prefs.getString(KEY_SNAPSHOT, null))
+    }.getOrDefault(OfflineSnapshot())
 
     fun save(snapshot: OfflineSnapshot) {
         prefs.edit().putString(KEY_SNAPSHOT, gson.toJson(snapshot)).apply()

@@ -95,3 +95,22 @@
 - Нет юнит/инструментальных тестов; вёрстка и работа на устройстве проверяются вручную.
 - Из ревизии 1.7.0 (не делалось намеренно): `docs/TZ.md` описывает только перемещение — переписывать ТЗ
   без запроса пользователя не стали; `OfflineStore.load()` без валидации схемы Gson; unit-тестов нет.
+
+## Итерация 1.8.0 — гибридный режим
+
+Ветка `feat/1.8.0-hybrid`. Локально сборка идёт: JDK 17 (Temurin) + Android SDK 34 + Gradle 8.9 из wrapper,
+`./gradlew assembleDebug` и `./gradlew testDebugUnitTest` проходят (в 1.7.0 локально не запускалось,
+unit-тестов не было — теперь есть `app/src/test`).
+
+### Шаг 1. Модель данных и миграция снапшота
+
+- `data/OfflineModels.kt`: `Delivery(before, expect)`, `PendingLine.delivery`, у снапшота `stockMoment`,
+  `unreadable`, `sourceHref`, `targetHref`; хелперы `withDelivery`, `sendable`.
+- `data/SnapshotCodec.kt` (новый): чтение снапшота с нормализацией на уровне JSON — Gson не применяет
+  дефолты Kotlin-полей, поэтому нормализация вынесена из `OfflineStore` в чистый класс.
+- `data/OfflineStore.kt`: `load()` идёт через `SnapshotCodec`.
+- `app/src/test/.../SnapshotCodecTest.kt`: 6 тестов (старый снапшот, строка без href → `unreadable`,
+  сохранение `delivery`/`stockMoment`, битый JSON, неизвестные ключи, отсутствие `pending`).
+- Отступление от ТЗ: `stockMoment` объявлен `String?`, а не `String = ""` — иначе Gson кладёт `null`
+  в non-null поле и падение приходит позже и в другом месте. Наружу отдаётся `.orEmpty()`.
+- Прогон: `testDebugUnitTest` — 6 тестов, 0 падений; `assembleDebug` — success.

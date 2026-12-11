@@ -71,10 +71,8 @@ class SettingsStore(context: Context) {
             .apply()
     }
 
-    /** Офлайн-флаг пишется отдельно только там, где гибрид трогать не нужно (старые вызовы). */
-    fun setOfflineMode(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_OFFLINE_MODE, enabled).apply()
-    }
+    /** Старый переключатель «офлайн вкл/выкл» (MainViewModel): включение даёт OFFLINE, выключение — ONLINE, гибрид снимается. */
+    fun setOfflineMode(enabled: Boolean) = setMode(if (enabled) Mode.OFFLINE else Mode.ONLINE)
 
     fun mode(): Mode = resolveMode(
         offline = prefs.getBoolean(KEY_OFFLINE_MODE, false),
@@ -89,6 +87,8 @@ class SettingsStore(context: Context) {
         const val KEY_SUPPLY = "supply"
         const val KEY_LOSS = "loss"
         const val KEY_INTERNAL_BARCODES = "internal_barcodes_only"
+
+        /** Ключ 1.7.0: остаётся, чтобы старые сборки и миграция видели офлайн. */
         const val KEY_OFFLINE_MODE = "offline_mode"
         const val KEY_HYBRID_MODE = "hybrid_mode"
         const val KEY_JOURNAL_LIMIT = "journal_limit"

@@ -21,6 +21,26 @@ val Throwable.abortsBatch: Boolean
         }
     }
 
+/**
+ * Ошибка, при которой сервер *мог* применить строку, хотя мы этого не знаем (1.8.0).
+ *
+ * Два случая: обрыв связи — запрос мог дойти, а ответ нет; и ответ 5xx — запрос дошёл, но
+ * сервер не сказал ничего внятного. 401/403/429 означают, что до документа запрос не дошёл,
+ * поэтому исход там достоверно известен и повтор строки безопасен.
+ *
+ * Нужен гибриду: строка с неизвестным исходом не выбрасывается и не повторяется слепо —
+ * она ждёт сверки остатков ([PendingLine.delivery]).
+ */
+val Throwable.mayHaveApplied: Boolean
+    get() {
+        val root = if (this is ApiException) cause ?: return false else this
+        return when (root) {
+            is IOException -> true
+            is HttpException -> root.code() >= 500
+            else -> false
+        }
+    }
+
 /** Превышен лимит запросов МойСклад (429) — имеет смысл подождать и повторить. */
 val Throwable.isRateLimited: Boolean
     get() = ((this as? ApiException)?.cause ?: this).let { it is HttpException && it.code() == 429 }

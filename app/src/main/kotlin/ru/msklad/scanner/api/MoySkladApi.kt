@@ -53,4 +53,16 @@ interface MoySkladApi {
         @Query("offset") offset: Int = 0,
         @Query("limit") limit: Int = 1000,
     ): JsonObject
+
+    /**
+     * Остатки по складам (1.8.0): одна строка товара с массивом `stockByStore`, то есть оба склада
+     * перемещения за один запрос. Нужен сверке гибрида: `report/stock/all` пришлось бы спрашивать
+     * по разу на склад.
+     */
+    @GET("report/stock/bystore")
+    suspend fun stockByStore(
+        @Query("filter") filter: String,
+        @Query("offset") offset: Int = 0,
+        @Query("limit") limit: Int = 1000,
+    ): JsonObject
 }

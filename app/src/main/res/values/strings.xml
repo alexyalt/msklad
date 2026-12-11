@@ -102,4 +102,19 @@
     <string name="close">Закрыть</string>
     <string name="last_sync_title">Последняя синхронизация</string>
     <string name="last_sync_at">Время: %1$s</string>
+
+    <!-- 1.8.0: гибридный режим — фоновая выгрузка очереди и сверка остатков -->
+    <string name="hybrid_notify_channel">Гибридный режим</string>
+    <string name="hybrid_notify_title">Гибрид: не передано %1$d поз. · %2$s</string>
+    <string name="hybrid_notify_title_empty">Гибрид: очередь пуста · %1$s</string>
+    <string name="hybrid_mode_note">Выгрузка и сверка остатков идут в фоне</string>
+    <string name="hybrid_status_never">ещё не синхронизировано</string>
+    <string name="hybrid_drift_title">Расхождение остатков: %1$d поз.</string>
+    <string name="hybrid_grown_title">Остаток вырос: %1$d поз.</string>
+    <string name="hybrid_drift_line">%1$s (%2$s), %3$s: было %4$s, на сервере %5$s (%6$s)</string>
+    <string name="hybrid_more">…и ещё %1$d поз.</string>
+    <string name="hybrid_push_failed">Не принято сервером: %1$d поз. — %2$s</string>
+    <string name="hybrid_aborted_title">Выгрузка остановлена: %1$s</string>
+    <string name="hybrid_aborted_line">Строки с неизвестным исходом остаются в очереди: их судьбу решит сверка остатков.</string>
+    <string name="hybrid_refresh_failed">Сверка остатков не удалась: %1$s</string>
 </resources>

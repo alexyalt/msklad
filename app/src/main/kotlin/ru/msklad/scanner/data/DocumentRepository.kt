@@ -13,6 +13,8 @@ import ru.msklad.scanner.api.rows
 import ru.msklad.scanner.api.str
 import ru.msklad.scanner.api.abortsBatch
 import ru.msklad.scanner.api.isRateLimited
+import ru.msklad.scanner.api.mayHaveApplied
+import java.util.Date
 
 /** Строка очереди, которую сервер отверг (логическая ошибка), с текстом причины. */
 data class FailedLine(val line: PendingLine, val reason: String)
@@ -249,6 +251,10 @@ class DocumentRepository(private val api: MoySkladApi) {
             targetCount = items.count { it.targetQty > EPSILON },
             targetTotal = items.sumOf { it.targetQty },
             items = items,
+            // 1.8.0: гибриду нужны ссылки на склады, чтобы сверять остаток точечно (`filter=product=…;store=…`).
+            sourceHref = move.store.href,
+            targetHref = target.href,
+            stockMoment = STOCK_MOMENT.format(Date()),
         )
     }
 
@@ -379,6 +385,14 @@ class DocumentRepository(private val api: MoySkladApi) {
         pending: List<PendingLine>,
         onProgress: (PendingLine) -> Unit = {},
         onSent: (PendingLine) -> Unit = {},
+        /** Остаток для предварительной проверки перед отправкой (1.8.0). `null` — проверку пропускаем. */
+        stockOf: (suspend (PendingLine) -> Double?)? = null,
+        /** Строка помечена как отправляемая: исход доставки теперь неизвестен (1.8.0). */
+        onMarked: (PendingLine, Delivery) -> Unit = { _, _ -> },
+        /** Сервер строку точно не принял: исход известен, повтор безопасен (1.8.0). */
+        onRetained: (PendingLine, String) -> Unit = { _, _ -> },
+        /** Связь оборвалась или сервер ответил 5xx: сервер мог строку применить (1.8.0). */
+        onUnconfirmed: (PendingLine, String) -> Unit = { _, _ -> },
     ): SyncOutcome {
         var sent = 0
         val skipped = mutableListOf<PendingLine>()
@@ -396,6 +410,22 @@ class DocumentRepository(private val api: MoySkladApi) {
                 var attempt = 0
                 while (true) {
                     try {
+                        // Локальная проверка остатка: сеть в гибриде может быть недоступна, а отрицательный
+                        // остаток сервер всё равно не примет. Проверяем до запроса, чтобы не гонять его зря.
+                        if (attempt == 0 && stockOf != null) {
+                            val before = stockOf.invoke(line)
+                            if (before != null && line.type != DocumentType.SUPPLY &&
+                                line.quantity > before + EPSILON
+                            ) {
+                                val reason = insufficient(before).message.orEmpty()
+                                failed.add(FailedLine(line, reason))
+                                onRetained(line, reason)
+                                break
+                            }
+                            if (before != null) {
+                                onMarked(line, deliveryOf(line, before))
+                            }
+                        }
                         if (line.productHref.isNotBlank()) {
                             addItemByHref(doc, line.productHref, line.quantity)
                         } else {
@@ -413,8 +443,15 @@ class DocumentRepository(private val api: MoySkladApi) {
                             kotlinx.coroutines.delay(RATE_LIMIT_PAUSE_MS * attempt)
                             continue
                         }
-                        if (e.abortsBatch) throw e
-                        failed.add(FailedLine(line, e.message ?: e::class.java.simpleName))
+                        val reason = e.message ?: e::class.java.simpleName
+                        if (e.abortsBatch) {
+                            // Исход доставки неизвестен только при обрыве связи и ответах 5xx: 401/403/429
+                            // означают, что запрос до документа не дошёл.
+                            if (e.mayHaveApplied) onUnconfirmed(line, reason) else onRetained(line, reason)
+                            throw e
+                        }
+                        failed.add(FailedLine(line, reason))
+                        onRetained(line, reason)
                         break
                     }
                 }
@@ -422,6 +459,15 @@ class DocumentRepository(private val api: MoySkladApi) {
         }
         return SyncOutcome(sent, skipped, failed)
     }
+
+    /**
+     * Метка исхода доставки (1.8.0): [Delivery.before] — остаток стороны документа до отправки,
+     * [Delivery.expect] — каким он должен был стать, если сервер строку применит.
+     */
+    private fun deliveryOf(line: PendingLine, before: Double): Delivery = Delivery(
+        before = before,
+        expect = if (line.type == DocumentType.SUPPLY) before + line.quantity else before - line.quantity,
+    )
 
     // ---------------------------------------------------------------- служебное
 
@@ -441,6 +487,52 @@ class DocumentRepository(private val api: MoySkladApi) {
             if (row != null) return row
         }
         throw ApiException("Товар с кодом или штрихкодом «$code» не найден")
+    }
+
+    /**
+     * Свежий остаток товара сразу по двум складам документа — то, что нужно сверке гибрида (1.8.0).
+     *
+     * Основной путь — один запрос `report/stock/bystore`: он отдаёт строку товара с массивом
+     * `stockByStore`, то есть оба склада сразу. Если сервер этот отчёт не отдал (старая версия API,
+     * нет прав) или в ответе нет `stockByStore` — откатываемся на два запроса `report/stock/all`.
+     *
+     * Отчёт всегда запрашивается **на текущий момент**: `moment` не передаём. Иначе выгрузка, сделанная
+     * позже даты документа, выглядела бы расхождением по каждой отсканированной позиции.
+     */
+    suspend fun stockPair(href: String, sourceHref: String, targetHref: String): StockPair = apiCall {
+        val byStore = runCatching { stockByStore(href) }.getOrNull()
+        if (byStore != null) {
+            StockPair(
+                source = byStore[uuidOf(sourceHref)].orZero(),
+                target = byStore[uuidOf(targetHref)].orZero(),
+            )
+        } else {
+            StockPair(
+                source = stock(null, href, sourceHref),
+                target = stock(null, href, targetHref),
+            )
+        }
+    }
+
+    private fun Double?.orZero(): Double = this ?: 0.0
+
+    /** Остатки товара по всем складам из `report/stock/bystore`; `null` — отчёт недоступен или без `stockByStore`. */
+    private suspend fun stockByStore(href: String): Map<String, Double>? {
+        val report = api.stockByStore(filter = "product=$href")
+        var sawField = false
+        val result = HashMap<String, Double>()
+        for (row in report.rows()) {
+            val array = row.getAsJsonArray("stockByStore") ?: continue
+            sawField = true
+            for (element in array) {
+                val store = element.asJsonObject
+                val storeHref = store.obj("meta")?.href() ?: continue
+                val qty = store.get("stock")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0
+                val id = uuidOf(storeHref)
+                result[id] = (result[id] ?: 0.0) + qty
+            }
+        }
+        return if (sawField) result else null
     }
 
     private suspend fun stock(type: String?, productHref: String, storeHref: String): Double {
@@ -568,6 +660,11 @@ class DocumentRepository(private val api: MoySkladApi) {
         const val ID_BATCH = 50
         const val UOM_LIMIT = 100
         const val DEFAULT_UOM = "шт"
+
+        /** Момент снятия остатков (`OfflineSnapshot.stockMoment`): локальное время без зоны. */
+        val STOCK_MOMENT: java.text.SimpleDateFormat =
+            java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
+
         val SYNC_ORDER = listOf(DocumentType.SUPPLY, DocumentType.LOSS, DocumentType.MOVE)
         val SEARCH_FIELDS = listOf("barcode", "code", "article")
         val BARCODE_FIELDS = listOf("ean13", "ean8", "code128", "gtin", "gtin13", "itf14")

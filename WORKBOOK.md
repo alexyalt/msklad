@@ -146,3 +146,19 @@ unit-тестов не было — теперь есть `app/src/test`).
 - `app/src/test/.../ModeSettingsTest.kt`: 7 тестов — миграция старого флага, приоритет гибрида, обратимость
   `flagsOf`/`resolveMode` для всех трёх режимов, границы лимита журнала.
 - Прогон: `testDebugUnitTest` — 31 тест, 0 падений.
+
+### Шаг 4. HybridRuntime, служба, метки доставки (код есть, в приложение НЕ подключён)
+
+- Перенесён черновик этапа 2 из второй рабочей копии: `HybridRuntime` (цикл, выгрузка порциями, сверка),
+  `ui/HybridService` (foreground dataSync), `HybridCatchUp`/`HybridCatchUpWorker` (WorkManager 2.9.0),
+  `DocumentRepository.pushPending(onMarked)` + `stockPair`, `ApiException` «исход неизвестен», манифест, строки.
+- Конфликт в `SettingsStore` решён в пользу коммита шага 3 (`flagsOf`, `normalizeJournalLimit`); дубль `setMode`
+  и `JournalLimit` черновика удалены. `setOfflineMode(false)` теперь снимает и гибрид (раньше оставался `hybrid_mode=true`).
+- `availableExcluding`: сначала ищет ту же строку, потом — по ключу (тип+товар). Тест ждал этого поведения.
+- Прогон: 44 теста, 0 падений; `assembleDebug` — success.
+- **Намеренно не подключено:** `restore/enable` никто не вызывает, поэтому цикл не стартует. Причина — гонка
+  записи снапшота: `MainViewModel` сохраняет свою копию в памяти напрямую через `OfflineStore.save`, мимо
+  `HybridRuntime.lock`. Если подключить как есть, устаревшая копия вернёт в очередь уже отправленные строки,
+  и они уйдут повторно. Перед подключением все записи ViewModel в гибриде нужно перевести на
+  `HybridRuntime.updateSnapshot { }`, после скана вызывать `notifyScan()`, в `onStart` экрана — `restore()`,
+  и запрашивать `POST_NOTIFICATIONS` (API 33+).

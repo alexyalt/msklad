@@ -115,6 +115,30 @@ data class OfflineSnapshot(
     /** Доступно к списанию/перемещению в офлайне с учётом всех неотправленных операций. */
     fun available(href: String): Double = sourceQty(href)
 
+    /**
+     * Живой остаток склада-источника без вклада одной строки очереди (1.8.0).
+     *
+     * Столько товара было в документе до того, как эта строка была учтена. Нужен метке исхода
+     * доставки ([Delivery.before]) и предварительной проверке остатка перед отправкой: иначе
+     * строка сравнивалась бы сама с собой.
+     */
+    fun availableExcluding(line: PendingLine): Double {
+        // Вычитаем ровно то, что эта строка внесла в живые остатки, — вклад строки в очереди
+        // (строки одного типа и товара там уже свёрнуты). Строки нет в очереди — вычитать нечего.
+        // Сначала ищем ту же самую строку (равенство data class): если очередь по какой-то причине не свёрнута,
+        // вычитается именно она, а не первая попавшаяся того же типа и товара.
+        val own = pending.firstOrNull { it == line }
+            ?: pending.firstOrNull { it.type == line.type && it.productHref == line.productHref }
+        return sourceQty(line.productHref) - (own?.sourceEffect() ?: 0.0)
+    }
+
+    /**
+     * Подтягивает базовый остаток товара к серверу (1.8.0, сверка). Очередь при этом остаётся
+     * сверху: непринятые строки по-прежнему видны в живом остатке ([sourceQty], [targetQty]).
+     */
+    fun withStock(href: String, fresh: StockPair): OfflineSnapshot =
+        copy(items = applyStock(items, href, fresh))
+
     /** Снимок с «живыми» остатками — для показа сводок, пока очередь не отправлена. */
     fun effective(): OfflineSnapshot = if (pending.isEmpty()) this else recomputed(
         items.map { item ->

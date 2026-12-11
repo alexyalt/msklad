@@ -10,9 +10,19 @@ data class Settings(
     val supplyInput: String = "",
     val lossInput: String = "",
     val internalBarcodesOnly: Boolean = false,
-    /** Офлайн-режим запоминаем в настройках: от него зависит доступность офлайн-синхронизации. */
+    /**
+     * Офлайн-режим. Флаг остаётся отдельным ключом (`offline_mode`) для совместимости со старыми
+     * сборками; актуальный режим целиком определяет [Settings.mode], см. [resolveMode].
+     */
     val offlineMode: Boolean = false,
-)
+    /** Гибрид (1.8.0): скан и остатки локально, выгрузка и сверка — в фоне. Приоритетнее [offlineMode]. */
+    val hybridMode: Boolean = false,
+    /** Сколько последних операций держать в журнале сканирований. */
+    val journalLimit: Int = JOURNAL_LIMIT_DEFAULT,
+) {
+    /** Активный режим работы: собирается из двух флагов, а не хранится третьим ключом. */
+    val mode: Mode get() = resolveMode(offlineMode, hybridMode)
+}
 
 class SettingsStore(context: Context) {
     private val prefs = context.applicationContext
@@ -27,6 +37,11 @@ class SettingsStore(context: Context) {
         lossInput = prefs.getString(KEY_LOSS, "").orEmpty(),
         internalBarcodesOnly = prefs.getBoolean(KEY_INTERNAL_BARCODES, false),
         offlineMode = prefs.getBoolean(KEY_OFFLINE_MODE, false),
+        hybridMode = prefs.getBoolean(KEY_HYBRID_MODE, false),
+        journalLimit = normalizeJournalLimit(
+            // Ключ читается как Int, но старые сборки могли не писать его вовсе — тогда берём дефолт.
+            if (prefs.contains(KEY_JOURNAL_LIMIT)) prefs.getInt(KEY_JOURNAL_LIMIT, JOURNAL_LIMIT_DEFAULT) else null
+        ),
     )
 
     fun save(settings: Settings) {
@@ -39,13 +54,32 @@ class SettingsStore(context: Context) {
             .putString(KEY_LOSS, settings.lossInput)
             .putBoolean(KEY_INTERNAL_BARCODES, settings.internalBarcodesOnly)
             .putBoolean(KEY_OFFLINE_MODE, settings.offlineMode)
+            .putBoolean(KEY_HYBRID_MODE, settings.hybridMode)
+            .putInt(KEY_JOURNAL_LIMIT, normalizeJournalLimit(settings.journalLimit))
             .apply()
     }
 
-    /** Переключатель офлайн-режима меняется с двух экранов — пишем один флаг, не трогая остальные поля. */
+    /**
+     * Переключатель режима меняется с трёх экранов — пишем оба флага одним редактированием, не трогая
+     * остальные поля. Ключ `offline_mode` не удаляем: его читают сборки до 1.8.0.
+     */
+    fun setMode(mode: Mode) {
+        val (offline, hybrid) = flagsOf(mode)
+        prefs.edit()
+            .putBoolean(KEY_OFFLINE_MODE, offline)
+            .putBoolean(KEY_HYBRID_MODE, hybrid)
+            .apply()
+    }
+
+    /** Офлайн-флаг пишется отдельно только там, где гибрид трогать не нужно (старые вызовы). */
     fun setOfflineMode(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_OFFLINE_MODE, enabled).apply()
     }
+
+    fun mode(): Mode = resolveMode(
+        offline = prefs.getBoolean(KEY_OFFLINE_MODE, false),
+        hybrid = prefs.getBoolean(KEY_HYBRID_MODE, false),
+    )
 
     private companion object {
         const val KEY_LOGIN = "login"
@@ -56,5 +90,7 @@ class SettingsStore(context: Context) {
         const val KEY_LOSS = "loss"
         const val KEY_INTERNAL_BARCODES = "internal_barcodes_only"
         const val KEY_OFFLINE_MODE = "offline_mode"
+        const val KEY_HYBRID_MODE = "hybrid_mode"
+        const val KEY_JOURNAL_LIMIT = "journal_limit"
     }
 }

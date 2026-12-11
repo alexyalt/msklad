@@ -130,3 +130,19 @@ unit-тестов не было — теперь есть `app/src/test`).
   это и есть «расхождение выгрузки», а не потеря товара.
 - Калибровка (первый цикл) реализована параметром `calibrating` в `diffStock`: возвращает пустой
   список, база при этом всё равно подтягивается вызывающим кодом.
+
+### Шаг 3. Настройки: три режима и лимит журнала
+
+- `data/ModeSettings.kt` (новый): `resolveMode`, `flagsOf`, `usesLocalStock`, `autoPush`, `normalizeJournalLimit`
+  и границы 50…500. Логика миграции вынесена из `SettingsStore` в чистые функции — её видно целиком и она
+  покрыта JVM-тестом без Android.
+- `data/SettingsStore.kt`: `hybridMode`, `journalLimit`, `Settings.mode`, `setMode(mode)` пишет **оба** флага
+  (`offline_mode` + `hybrid_mode`) одним редактированием. Ключ `offline_mode` не удалён — его читают сборки до 1.8.0.
+  `journalLimit` читается через `contains()`: сборки до 1.8.0 ключ не писали вовсе, а не писали они и `0`.
+- `data/ScanJournal.kt`: лимит приходит параметром конструктора (`normalizeJournalLimit`), константа `LIMIT` убрана.
+  `MainViewModel` берёт лимит из настроек один раз в `init` и держит в `journalLimit`.
+- `MainViewModel`: `_offline` теперь считается как `settings.mode.usesLocalStock` — гибрид тоже работает с локальной
+  копией остатков. Остальные ветки поведения не тронуты.
+- `app/src/test/.../ModeSettingsTest.kt`: 7 тестов — миграция старого флага, приоритет гибрида, обратимость
+  `flagsOf`/`resolveMode` для всех трёх режимов, границы лимита журнала.
+- Прогон: `testDebugUnitTest` — 31 тест, 0 падений.

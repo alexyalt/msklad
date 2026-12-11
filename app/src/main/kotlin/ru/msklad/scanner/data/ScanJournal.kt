@@ -29,10 +29,12 @@ data class ScanEntry(
  * перезапуск приложения. Порядок хранения — самые свежие первыми; при переполнении вытесняется самая
  * старая запись. Очищается только явно, кнопкой «Очистить журнал».
  */
-class ScanJournal(context: Context) {
+class ScanJournal(context: Context, limit: Int = JOURNAL_LIMIT_DEFAULT) {
     private val prefs = context.applicationContext
         .getSharedPreferences("journal", Context.MODE_PRIVATE)
     private val gson = Gson()
+    /** Сколько последних записей держим: значение из настроек, приведённое к границам 50…500. */
+    private val limit = normalizeJournalLimit(limit)
 
     fun load(): List<ScanEntry> = runCatching {
         val raw = prefs.getString(KEY_ENTRIES, null) ?: return@runCatching emptyList<ScanEntry>()
@@ -42,13 +44,13 @@ class ScanJournal(context: Context) {
         // Gson не вызывает конструктор Kotlin: поля без значения в JSON приходят null — отбрасываем битые записи.
         .filter { runCatching { it.docType.name; it.code.length; it.name.length; it.uom.length }.isSuccess }
         .sortedByDescending { it.seq }
-        .take(LIMIT)
+        .take(limit)
 
     fun nextSeq(): Long = prefs.getLong(KEY_NEXT_SEQ, 1L)
 
     fun save(entries: List<ScanEntry>, nextSeq: Long) {
         prefs.edit()
-            .putString(KEY_ENTRIES, gson.toJson(entries.take(LIMIT)))
+            .putString(KEY_ENTRIES, gson.toJson(entries.take(limit)))
             .putLong(KEY_NEXT_SEQ, nextSeq)
             .apply()
     }
@@ -57,8 +59,8 @@ class ScanJournal(context: Context) {
         prefs.edit().remove(KEY_ENTRIES).putLong(KEY_NEXT_SEQ, 1L).apply()
     }
 
+    /** Лимит по умолчанию — для экранов, которые открывают журнал до загрузки настроек. */
     companion object {
-        const val LIMIT = 200
         private const val KEY_ENTRIES = "entries"
         private const val KEY_NEXT_SEQ = "next_seq"
     }

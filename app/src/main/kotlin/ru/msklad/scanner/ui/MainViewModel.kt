@@ -19,6 +19,7 @@ import ru.msklad.scanner.data.AddResult
 import ru.msklad.scanner.data.DocInfo
 import ru.msklad.scanner.data.DocumentRepository
 import ru.msklad.scanner.data.DocumentType
+import ru.msklad.scanner.data.JOURNAL_LIMIT_DEFAULT
 import ru.msklad.scanner.data.OfflineExport
 import ru.msklad.scanner.data.OfflineSnapshot
 import ru.msklad.scanner.data.OfflineStore
@@ -28,6 +29,7 @@ import ru.msklad.scanner.data.ScanJournal
 import ru.msklad.scanner.data.SettingsStore
 import ru.msklad.scanner.data.SyncOutcome
 import ru.msklad.scanner.data.journalLetter
+import ru.msklad.scanner.data.usesLocalStock
 import ru.msklad.scanner.data.formatQuantity
 import ru.msklad.scanner.data.withUom
 import java.text.SimpleDateFormat
@@ -109,25 +111,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val session = mutableListOf<ScanEntry>()
     private var nextSeq = 1L
     private var internalBarcodesOnly = false
+    /** Сколько последних операций держим в журнале: значение из настроек (50…500). */
+    private var journalLimit = JOURNAL_LIMIT_DEFAULT
 
     fun init(move: DocInfo) {
         if (::move.isInitialized) return
         this.move = move
         val settings = SettingsStore(getApplication()).load()
         internalBarcodesOnly = settings.internalBarcodesOnly
-        _offline.value = settings.offlineMode
+        _offline.value = settings.mode.usesLocalStock
         repository = DocumentRepository(ApiFactory.create(settings.login, settings.password))
         offlineStore = OfflineStore(getApplication())
         docs = offlineStore.docs() + (DocumentType.MOVE to move)
         snapshot = offlineStore.load()
         // Остатки, оставшиеся от прошлых версий в онлайне, не нужны: при включении офлайна они грузятся заново.
-        if (!settings.offlineMode && snapshot.pending.isEmpty() && snapshot.hasData) {
+        if (!settings.mode.usesLocalStock && snapshot.pending.isEmpty() && snapshot.hasData) {
             offlineStore.clearRemnants()
             snapshot = offlineStore.load()
         }
         _pendingCount.value = snapshot.pending.size
         _lastSyncAt.value = offlineStore.lastSyncAt()
-        journal = ScanJournal(getApplication())
+        journalLimit = settings.journalLimit
+        journal = ScanJournal(getApplication(), journalLimit)
         session.clear()
         session.addAll(journal.load())
         nextSeq = maxOf(journal.nextSeq(), (session.maxOfOrNull { it.seq } ?: 0L) + 1)
@@ -637,7 +642,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 offline = _offline.value,
             )
         )
-        while (session.size > ScanJournal.LIMIT) session.removeAt(session.lastIndex)
+        while (session.size > journalLimit) session.removeAt(session.lastIndex)
         publishRecent()
     }
 

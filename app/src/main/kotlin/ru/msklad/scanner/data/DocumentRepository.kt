@@ -379,6 +379,10 @@ class DocumentRepository(private val api: MoySkladApi) {
      * потеря связи, отказ авторизации или перегрузка сервера: уже отправленные строки к этому моменту
      * сняты через [onSent], повтор продолжит с оставшихся. На 429 делаем паузу и повторяем строку,
      * чтобы не заспамить сервер; общий темп дополнительно ограничен RateLimitInterceptor.
+     *
+     * Строки уходят **пачками** (1.8.0): позиции одного документа складываются в один массив
+     * `positions`, поэтому на пачку нужен один GET документа и один PUT — см. [sendPortion].
+     * Порядок внутри пачки сохраняется, [onSent] вызывается для каждой строки после успешной записи.
      */
     suspend fun pushPending(
         docs: Map<DocumentType, DocInfo>,
@@ -405,59 +409,229 @@ class DocumentRepository(private val api: MoySkladApi) {
                 skipped.addAll(lines)
                 continue
             }
+
+            // Локальная проверка остатка: сеть в гибриде может быть недоступна, а отрицательный
+            // остаток сервер всё равно не примет. Считаем накопительно — две строки одного товара
+            // по отдельности могут пройти проверку, а вместе превысить остаток.
+            val claimed = HashMap<String, Double>()
+            val accepted = mutableListOf<PendingLine>()
             for (line in lines) {
                 onProgress(line)
-                var attempt = 0
-                while (true) {
-                    try {
-                        // Локальная проверка остатка: сеть в гибриде может быть недоступна, а отрицательный
-                        // остаток сервер всё равно не примет. Проверяем до запроса, чтобы не гонять его зря.
-                        if (attempt == 0 && stockOf != null) {
-                            val before = stockOf.invoke(line)
-                            if (before != null && line.type != DocumentType.SUPPLY &&
-                                line.quantity > before + EPSILON
-                            ) {
-                                val reason = insufficient(before).message.orEmpty()
-                                failed.add(FailedLine(line, reason))
-                                onRetained(line, reason)
-                                break
-                            }
-                            if (before != null) {
-                                onMarked(line, deliveryOf(line, before))
-                            }
-                        }
-                        if (line.productHref.isNotBlank()) {
-                            addItemByHref(doc, line.productHref, line.quantity)
-                        } else {
-                            addItem(doc, line.code, line.quantity)
-                        }
-                        // Сразу сообщаем об отправленной строке: если следующая упадёт, эта не уйдёт повторно.
-                        onSent(line)
-                        sent++
-                        break
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        if (e.isRateLimited && attempt < RATE_LIMIT_RETRIES) {
-                            attempt++
-                            kotlinx.coroutines.delay(RATE_LIMIT_PAUSE_MS * attempt)
+                if (stockOf != null) {
+                    val before = stockOf.invoke(line)
+                    if (before != null) {
+                        val key = uuidOf(line.productHref)
+                        val taken = claimed[key] ?: 0.0
+                        if (type != DocumentType.SUPPLY && line.quantity + taken > before + EPSILON) {
+                            val reason = insufficient(before - taken).message.orEmpty()
+                            failed.add(FailedLine(line, reason))
+                            onRetained(line, reason)
                             continue
                         }
-                        val reason = e.message ?: e::class.java.simpleName
-                        if (e.abortsBatch) {
-                            // Исход доставки неизвестен только при обрыве связи и ответах 5xx: 401/403/429
-                            // означают, что запрос до документа не дошёл.
-                            if (e.mayHaveApplied) onUnconfirmed(line, reason) else onRetained(line, reason)
-                            throw e
-                        }
-                        failed.add(FailedLine(line, reason))
-                        onRetained(line, reason)
-                        break
+                        onMarked(line, deliveryOf(line, before))
+                        claimed[key] = taken + line.quantity
                     }
                 }
+                accepted.add(line)
+            }
+            if (accepted.isEmpty()) continue
+
+            // Без href товар приходится искать на сервере — это отдельный запрос на строку,
+            // поэтому такие строки (редкий путь) идут по одной.
+            val (linked, unlinked) = accepted.partition { it.productHref.isNotBlank() }
+            for (line in unlinked) {
+                sent += sendOne(doc, line, onSent, onRetained, onUnconfirmed, failed)
+            }
+            // Остальные — пачками: один GET документа и один PUT со всеми позициями сразу.
+            for (portion in linked.chunked(BATCH_LINES)) {
+                sent += sendPortion(doc, portion, onSent, onRetained, onUnconfirmed, failed)
             }
         }
         return SyncOutcome(sent, skipped, failed)
+    }
+
+    /**
+     * Отправляет пачку строк одним запросом на запись (1.8.0).
+     *
+     * JSON API принимает `positions` массивом и трактует его как **все** позиции документа: строки
+     * с совпавшим `id` обновляются, новые добавляются, отсутствующие в массиве — удаляются. Поэтому
+     * документ читается целиком (`expand=positions`), а затем уходит один PUT со старыми позициями
+     * и всеми новыми сразу. Стоимость — 2 запроса на пачку вместо 4 на строку
+     * (поиск товара + отчёт об остатке + GET документа + PUT).
+     *
+     * Сервер отверг пачку целиком (4xx) — разбираем по одной, чтобы одна плохая строка не держала
+     * в очереди остальные. Обрыв связи и 5xx прерывают выгрузку, как и раньше: исход строк неизвестен.
+     */
+    private suspend fun sendPortion(
+        doc: DocInfo,
+        lines: List<PendingLine>,
+        onSent: (PendingLine) -> Unit,
+        onRetained: (PendingLine, String) -> Unit,
+        onUnconfirmed: (PendingLine, String) -> Unit,
+        failed: MutableList<FailedLine>,
+    ): Int {
+        var attempt = 0
+        while (true) {
+            try {
+                putPositions(doc, lines)
+                // Пачка ушла одним запросом — отмечаем все её строки сразу.
+                lines.forEach(onSent)
+                return lines.size
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e.isRateLimited && attempt < RATE_LIMIT_RETRIES) {
+                    attempt++
+                    kotlinx.coroutines.delay(RATE_LIMIT_PAUSE_MS * attempt)
+                    continue
+                }
+                val reason = e.message ?: e::class.java.simpleName
+                if (e.abortsBatch) {
+                    if (e.mayHaveApplied) lines.forEach { onUnconfirmed(it, reason) }
+                    else lines.forEach { onRetained(it, reason) }
+                    throw e
+                }
+                if (lines.size == 1) {
+                    failed.add(FailedLine(lines.first(), reason))
+                    onRetained(lines.first(), reason)
+                    return 0
+                }
+                var sent = 0
+                for (line in lines) {
+                    sent += sendOne(doc, line, onSent, onRetained, onUnconfirmed, failed)
+                }
+                return sent
+            }
+        }
+    }
+
+    /**
+     * Одна строка. Нужна для строк без href (товар ищем по коду) и для разбора отвергнутой пачки:
+     * только так видно, какая именно строка не проходит.
+     */
+    private suspend fun sendOne(
+        doc: DocInfo,
+        line: PendingLine,
+        onSent: (PendingLine) -> Unit,
+        onRetained: (PendingLine, String) -> Unit,
+        onUnconfirmed: (PendingLine, String) -> Unit,
+        failed: MutableList<FailedLine>,
+    ): Int {
+        var attempt = 0
+        while (true) {
+            try {
+                putLine(doc, line)
+                onSent(line)
+                return 1
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e.isRateLimited && attempt < RATE_LIMIT_RETRIES) {
+                    attempt++
+                    kotlinx.coroutines.delay(RATE_LIMIT_PAUSE_MS * attempt)
+                    continue
+                }
+                val reason = e.message ?: e::class.java.simpleName
+                if (e.abortsBatch) {
+                    if (e.mayHaveApplied) onUnconfirmed(line, reason) else onRetained(line, reason)
+                    throw e
+                }
+                failed.add(FailedLine(line, reason))
+                onRetained(line, reason)
+                return 0
+            }
+        }
+    }
+
+    private suspend fun putLine(doc: DocInfo, line: PendingLine) = apiCall {
+        if (line.productHref.isNotBlank()) {
+            putPositions(doc, listOf(line))
+        } else {
+            // href в очереди не сохранился: товар ищем по коду — без проверки типа сервер добавит
+            // в перемещение услугу, поэтому проверяем как раньше.
+            val product = findProduct(line.code)
+            val href = product.href() ?: throw ApiException("У товара нет ссылки meta")
+            val type = product.metaType()
+            if (type != "product" && type != "variant") {
+                throw ApiException("Позиция «${product.str("name").orEmpty()}» не является товаром или модификацией")
+            }
+            putPositions(doc, listOf(line.copy(productHref = href)))
+        }
+    }
+
+    /** Чтение документа и запись позиций одним PUT. Ошибки HTTP — в [ApiException], как у остальных вызовов. */
+    private suspend fun putPositions(doc: DocInfo, lines: List<PendingLine>) = apiCall {
+        val docJson = api.document(doc.type.apiName, doc.id, "positions")
+        api.updateDocument(
+            doc.type.apiName,
+            doc.id,
+            JsonObject().apply { add("positions", mergePositions(docJson, lines)) },
+        )
+    }
+
+    /**
+     * Массив позиций для PUT: существующие строки документа (с их `id`, иначе сервер сочтёт их новыми
+     * и удалит старые) плюс по одной строке на каждый товар из пачки.
+     */
+    private fun mergePositions(doc: JsonObject, lines: List<PendingLine>): JsonArray {
+        val demand = LinkedHashMap<String, Double>()
+        val hrefs = HashMap<String, String>()
+        for (line in lines) {
+            val id = uuidOf(line.productHref)
+            demand[id] = (demand[id] ?: 0.0) + line.quantity
+            hrefs.putIfAbsent(id, line.productHref.substringBefore('?'))
+        }
+
+        val result = JsonArray()
+        val firstIndex = HashMap<String, Int>()
+        for (position in doc.obj("positions")?.rows().orEmpty()) {
+            val copy = position.deepCopy()
+            val id = copy.obj("assortment")?.href()?.let(::uuidOf)
+            val extra = id?.let { demand[it] }
+            if (id == null || extra == null) {
+                result.add(copy)
+                continue
+            }
+            val first = firstIndex[id]
+            if (first != null) {
+                // Дубли одной и той же позиции сворачиваем в первую строку, иначе товар
+                // попадает в документ несколько раз.
+                val row = result[first].asJsonObject
+                row.addProperty(
+                    "quantity",
+                    (row.get("quantity")?.asDouble ?: 0.0) + (copy.get("quantity")?.asDouble ?: 0.0),
+                )
+            } else {
+                copy.addProperty("quantity", (copy.get("quantity")?.asDouble ?: 0.0) + extra)
+                firstIndex[id] = result.size()
+                result.add(copy)
+            }
+        }
+        for ((id, quantity) in demand) {
+            if (firstIndex.containsKey(id)) continue
+            result.add(
+                JsonObject().apply {
+                    add("assortment", JsonObject().apply { add("meta", metaOf(hrefs.getValue(id))) })
+                    addProperty("quantity", quantity)
+                }
+            )
+        }
+        return result
+    }
+
+    /**
+     * meta товара для новой позиции. Тип берём из самого href (`/entity/product/<uuid>` → `product`),
+     * чтобы не тратить запрос на справочник: позиции достаточно href и type.
+     */
+    private fun metaOf(href: String): JsonObject {
+        val parts = href.substringBefore('?').trimEnd('/').split('/')
+        val uuidIndex = parts.indexOfLast { UUID_REGEX.matches(it) }
+        val type = if (uuidIndex > 0) parts[uuidIndex - 1] else "product"
+        return JsonObject().apply {
+            addProperty("href", href)
+            addProperty("type", type)
+            addProperty("mediaType", "application/json")
+        }
     }
 
     /**
@@ -658,6 +832,13 @@ class DocumentRepository(private val api: MoySkladApi) {
         const val PAGE_LIMIT = 1000
         const val MAX_PAGES = 20
         const val ID_BATCH = 50
+
+        /**
+         * Сколько строк уходит в одном PUT `positions`. Лимит МойСклад — 1000 элементов в массиве
+         * (413 при превышении), но пачка нужна мелкой ещё и чтобы отказ сервера не блокировал весь
+         * остаток очереди.
+         */
+        const val BATCH_LINES = 100
         const val UOM_LIMIT = 100
         const val DEFAULT_UOM = "шт"
 

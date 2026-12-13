@@ -38,6 +38,17 @@ jobs:
         if: steps.project.outputs.present == 'true'
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Юнит-тесты логики синхронизации
+        if: steps.project.outputs.present == 'true'
+        env:
+          # Тестовые методы названы по-русски: без UTF-8 локали компилятор
+          # не может записать class-файлы с такими именами.
+          LANG: C.UTF-8
+          LC_ALL: C.UTF-8
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --no-daemon
+
       - name: Сборка debug APK
         if: steps.project.outputs.present == 'true'
         run: |

@@ -19,7 +19,10 @@ Retrofit 2 + Gson + OkHttp, CameraX + ML Kit barcode, корутины + StateFl
 | `api` | `ApiFactory.kt` | OkHttp + Basic auth + `RateLimitInterceptor` (2 запроса/сек) |
 | `api` | `ApiException.kt` | `ApiException`, `apiCall {}` — единый маппинг ошибок в русские сообщения |
 | `api` | `Json.kt` | Хелперы Gson: `obj`, `str`, `rows`, `href`, `metaType` |
-| `data` | `DocumentRepository.kt` | Вся бизнес-логика МойСклад: поиск документа, добавление/удаление позиций, остатки, сбор офлайн-снимка |
+| `data` | `DocumentRepository.kt` | Сетевой слой МойСклад по документам: поиск, чтение, остатки, сбор офлайн-снимка, запись пачки позиций (`putBatch`), чтение фактических количеств после отправки (`deliveredQuantities`) |
+| `data` | `BatchPlanner.kt` | Чистая логика отправки вне Android и сети: агрегация сканов по товару (`aggregate`), ожидаемое количество (`expected`), подтверждение доставки с допуском (`delivered`), пачки запросов (`chunks`) |
+| `data` | `CodeInput.kt` | Разбор кода: нормализация (`clean`), фильтр внутренних штрихкодов (`isInternal`), допуск к сканеру и `parseQuantity` для кода с количеством |
+| `data` | `SyncEngine.kt` | Порядок выгрузки журнала: типы строго О → С → П, позиции документа читаются один раз, пачки по `BatchPlanner`, перечитывание и подтверждение только реально доехавшего, обрыв только по `abortsBatch` |
 | `data` | `OfflineStore.kt` | Персистенция офлайн-снимка, очереди неотправленных позиций и резолвнутых документов (SharedPreferences + Gson) |
 | `data` | `OfflineModels.kt` | `DocumentType`, `DocInfo`, `OfflineItem`, `PendingLine`, `OfflineSnapshot` |
 | `data` | `OfflineExport.kt` | Текстовая выгрузка очереди офлайн-сканов (`X√код√кол-во√√`) |
@@ -79,7 +82,7 @@ Retrofit 2 + Gson + OkHttp, CameraX + ML Kit barcode, корутины + StateFl
 поэтому офлайн-оприходование сразу доступно для списания/перемещения. Сводки — по `effective()`.
 Скан в офлайн-режиме → поиск по локальному индексу (barcode → code → article) → проверка локального
 остатка → `PendingLine` в `OfflineSnapshot.pending` → `ScanEntry(offline = true)` (в журнале жирным).
-Выгрузка — `DocumentRepository.pushPending(...)` в порядке **оприходование → списание → перемещение**:
+Выгрузка — `SyncEngine.push(...)` в порядке **оприходование → списание → перемещение** (с 1.8.0; сеть и планирование пачек вынесены в `SyncEngine` + `BatchPlanner`):
 - каждая отправленная строка сразу снимается из очереди (`onSent`) и снимает жирное выделение у сканов товара;
 - ошибка конкретной строки (недостаточно товара и т.п.) не прерывает выгрузку → `SyncOutcome.failed`
   (строка остаётся в очереди, в журнале жирная + красная);
@@ -135,6 +138,12 @@ Retrofit 2 + Gson + OkHttp, CameraX + ML Kit barcode, корутины + StateFl
 
 ## Журнал изменений архитектуры
 
+- 1.8.0 — отправка разложена на три независимых от Android модуля: `CodeInput` (разбор кода и
+  количества), `BatchPlanner` (агрегация по товару, сверка доставки с допуском, пачки),
+  `SyncEngine` (порядок О → С → П, чтение позиций один раз, перечитывание и подтверждение
+  доставленного). `DocumentRepository` остался сетевым слоем, `pushPending` заменён на
+  `SyncEngine.push`. Экран: журнал отдельными строками (`item_journal.xml`), удалены
+  неиспользуемые разметки и иконки. Публичные сценарии проверки и офлайна не менялись.
 - 1.7.0 — релиз-ревизия без нового функционала: удалён мёртвый код (`DocumentRepository.undoAdd`,
   `SettingsActivity.busy`, параметр `strict` в `SettingsViewModel.resolveExtra` — ненайденный документ
   корректировки по-прежнему не блокирует «Начать»), неиспользуемые строки `product_line`, `offline_loaded_at`,

@@ -1,105 +1,138 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">МойСклад Сканер</string>
+
+    <!-- Общее -->
+    <string name="close">Закрыть</string>
+    <string name="cancel">Отмена</string>
+    <string name="save">Сохранить</string>
     <string name="settings_title">Настройки</string>
-    <string name="settings_hint">Укажите доступ к МойСклад и номер или ID готового документа «Перемещение», созданного в веб-интерфейсе.</string>
+    <string name="doc_move">Перемещение</string>
+    <string name="doc_supply">Оприходование</string>
+    <string name="doc_loss">Списание</string>
+    <string name="doc_move_short">П</string>
+    <string name="doc_supply_short">О</string>
+    <string name="doc_loss_short">С</string>
+
+    <!-- Главный экран -->
+    <string name="main_title">Офлайн-сканер</string>
+    <string name="main_subtitle_empty">База не загружена</string>
+    <string name="main_subtitle">%1$s → %2$s · %3$d товаров</string>
+    <string name="code_hint">Код, штрихкод или название</string>
+    <string name="quantity_hint">Кол-во</string>
+    <string name="submit_button">ВВОД</string>
+    <string name="scanner_on">Выкл.</string>
+    <string name="scanner_off">Вкл.</string>
+    <string name="scanner_is_off">Сканер выключен — вводите код вручную</string>
+    <string name="camera_denied">Нет доступа к камере. Код можно ввести вручную.</string>
+    <string name="camera_failed">Не удалось запустить камеру</string>
+    <string name="load_base">Загрузить базу</string>
+    <string name="send_button">Отправить (%1$d)</string>
+    <string name="send_button_empty">Отправить</string>
+    <string name="check_button">Проверить</string>
+    <string name="clear_button">Очистить</string>
+    <string name="export_button">Выгрузить</string>
+    <string name="journal_title">Журнал · %1$d</string>
+    <string name="journal_title_empty">Журнал</string>
+    <string name="journal_empty">Пока пусто. Сканируйте товар — строки появятся здесь, а отправятся на сервер по кнопке «Отправить».</string>
+    <string name="state_queued">в очереди</string>
+    <string name="state_sent">отправлено, ждёт проверки</string>
+    <string name="state_error">ошибка: %1$s</string>
+    <string name="item_meta">%1$s · %2$s</string>
+    <string name="delete_line">Удалить строку</string>
+    <string name="status_working">…</string>
+
+    <!-- Результат -->
+    <string name="result_no_base">Загрузите офлайн-базу в настройках или кнопкой «Загрузить базу»</string>
+    <string name="result_no_base_detail">Пока базы нет, сканировать нечего: приложение работает только с локальной копией остатков.</string>
+    <string name="result_idle">Сканируйте или введите код товара</string>
+    <string name="result_idle_detail">В базе %1$d товаров с положительным остатком.</string>
+    <string name="added_title">%1$s — %2$s</string>
+    <string name="added_detail">%1$s · остаток %2$s → %3$s</string>
+    <string name="added_negative">Внимание: остаток уйдёт в минус (%1$s)</string>
+    <string name="removed_title">Удалено из журнала: %1$s</string>
+    <string name="removed_detail">%1$s вернулось в локальный остаток</string>
+    <string name="journal_cleared">Журнал очищен</string>
+    <string name="journal_cleared_detail">Локальные остатки вернулись к базовым значениям</string>
+
+    <!-- Ошибки -->
+    <string name="error_code_empty">Введите код товара</string>
+    <string name="error_not_found">Товар «%1$s» не найден в локальной базе</string>
+    <string name="error_quantity">Количество должно быть больше нуля</string>
+    <string name="error_line_sent">Строка уже отправлена — сначала проверьте доставку</string>
+    <string name="error_no_credentials">Укажите логин и пароль в настройках</string>
+    <string name="error_document_missing">Укажите документ «%1$s» в настройках</string>
+    <string name="error_no_documents">Не удалось разрешить ни один документ — проверьте настройки</string>
+    <string name="error_generic">Ошибка: %1$s</string>
+
+    <!-- Синхронизация -->
+    <string name="status_base_loading">Загружаем остатки с сервера…</string>
+    <string name="status_checking">Проверяем доставку отправленного…</string>
+    <string name="base_loaded_title">База загружена</string>
+    <string name="base_loaded_detail">%1$s → %2$s</string>
+    <string name="base_loaded_count">Товаров с остатком: %1$d</string>
+    <string name="sync_empty">Журнал пуст — отправлять нечего</string>
+    <string name="sync_confirmed">Подтверждено и убрано из журнала: %1$d</string>
+    <string name="sync_batches">Запросов на запись: %1$d</string>
+    <string name="sync_skipped_type">%1$s: пропущено %2$d (документ не задан)</string>
+    <string name="sync_failed">Не доставлено: %1$d · %2$s</string>
+    <string name="sync_aborted">Прервано: %1$s</string>
+    <string name="sync_nothing_done">Ничего не изменилось</string>
+    <string name="sync_unconfirmed_left">Без подтверждения осталось: %1$d</string>
+    <string name="check_nothing">Нет строк, ожидающих проверки</string>
+    <string name="sync_base_line">Товаров с остатком: %1$d</string>
+    <string name="sync_route_line">Склады: %1$s → %2$s</string>
+    <string name="base_summary">База: %1$d товаров · %2$s → %3$s</string>
+    <string name="base_absent">База не загружена</string>
+    <string name="last_sync_at">Последняя синхронизация: %1$s</string>
+
+    <!-- Экспорт -->
+    <string name="export_title">Выгрузка журнала</string>
+    <string name="export_empty">Журнал пуст</string>
+    <string name="export_copy">Копировать</string>
+    <string name="export_copied">Скопировано в буфер</string>
+
+    <!-- Настройки -->
+    <string name="settings_hint">Доступ к МойСклад и документы, в которые пишет сканер. Номер или ID берутся из веб-интерфейса.</string>
     <string name="login">Логин</string>
     <string name="password">Пароль</string>
-    <string name="move_number_or_id">Номер или ID перемещения</string>
-    <string name="start">Начать</string>
+    <string name="doc_move_hint">Документ «Перемещение» — номер или ID</string>
+    <string name="doc_supply_hint">Документ «Оприходование» — необязательно</string>
+    <string name="doc_loss_hint">Документ «Списание» — необязательно</string>
+    <string name="internal_barcodes">Только внутренние штрихкоды</string>
+    <string name="internal_barcodes_helper">Сканер пропускает только коды, начинающиеся с 2. Ручной ввод работает как обычно.</string>
+    <string name="batch_size">Позиций в пакете</string>
+    <string name="batch_size_helper">Сколько товаров отправлять одним запросом. 50 — безопасный размер для лимита 2 запроса/сек.</string>
+    <string name="settings_saved">Сохранено</string>
     <string name="error_required">Обязательное поле</string>
-    <string name="move_title">Перемещение № %1$s</string>
-    <string name="move_route">Откуда: %1$s\nКуда: %2$s</string>
-    <string name="scanner_on">Включить сканер</string>
-    <string name="scanner_off">Отключить сканер</string>
-    <string name="scanner_is_off">Сканер выключен</string>
-    <string name="camera_denied">Нет доступа к камере. Можно вводить код вручную.</string>
-    <string name="camera_failed">Не удалось запустить камеру</string>
-    <string name="code_hint">Код или штрихкод товара</string>
-    <string name="quantity_hint">Кол-во</string>
-    <string name="send">Отправить</string>
-    <string name="result_idle">Отсканируйте или введите код товара</string>
-    <string name="result_line">[%1$s] - (%2$s) - {%3$s}</string>
-    <string name="label_button">ЭТИК</string>
-    <string name="recent_scan_line">%1$d. %2$s %3$s - %4$s - (%5$s)</string>
-    <string name="removed_message">Удалено из документа «%1$s»: %2$s × %3$s</string>
+    <string name="error_batch">Пакет — целое число от 1 до 500</string>
+    <string name="settings_status">Состояние</string>
+    <string name="version_label">Версия %1$s</string>
+    <string name="reset_base">Очистить локальную базу и журнал</string>
+    <string name="reset_confirm">Удалить локальную базу и журнал? Неотправленные строки будут потеряны.</string>
+    <string name="reset_done">Локальные данные очищены</string>
+    <!-- Настройки, печать и изредка нужные подписи: используются неизменёнными экранами
+         1.7.0 (SettingsActivity, LabelActivity) и разметкой activity_settings.xml. -->
+    <string name="app_version">Версия приложения: %1$s</string>
+    <string name="doc_supply_title">Оприходование</string>
+    <string name="doc_loss_title">Списание</string>
+    <string name="move_number_or_id">Номер или ID перемещения</string>
+    <string name="supply_number_or_id">Номер или ID оприходования</string>
+    <string name="loss_number_or_id">Номер или ID списания</string>
+    <string name="start">Начать</string>
+    <string name="internal_barcodes_only">Только внутренние штрихкоды</string>
     <string name="print_server_hint">Сервер печати этикеток (необязательно)</string>
     <string name="print_server_helper">Адрес компьютера в Tailscale/ZeroTier, например 100.64.0.5 или 100.64.0.5:5000. Пусто: кнопка ЭТИК скрыта.</string>
     <string name="error_print_server">Неверный адрес: ожидается IP или имя, при необходимости с портом</string>
+    <string name="error_unexpected">Неожиданная ошибка: %1$s</string>
+    <string name="offline_empty">Синхронизаций ещё не было. Остатки загружаются при включении «Офлайн» на экране сканирования.</string>
+    <string name="offline_pending_in_snapshot">Не передано в документы: %1$d поз.</string>
+    <string name="last_sync_title">Последняя синхронизация</string>
+    <string name="label_product">%1$s\nКод: %2$s</string>
+    <string name="label_printed">Напечатано: %1$s × %2$d</string>
     <string name="label_title">Печать этикеток</string>
     <string name="label_code_hint">Код или штрихкод товара</string>
     <string name="label_search">Найти название товара</string>
     <string name="label_count_hint">Количество (по умолчанию 1)</string>
     <string name="label_print">Печать</string>
-    <string name="label_product">%1$s\nКод: %2$s</string>
-    <string name="label_printed">Напечатано: %1$s × %2$d</string>
-    <string name="app_version">Версия приложения: %1$s</string>
-    <string name="clear_description">Очистить поле</string>
-    <string name="mode_scanner">Сканер</string>
-    <string name="mode_mixed">Смешанный</string>
-    <string name="mode_keyboard">Клавиатура</string>
-
-    <!-- 1.5: офлайн-режим и документы корректировки -->
-    <string name="offline_mode">Офлайн</string>
-    <string name="sync_description">Синхронизировать</string>
-    <string name="pending_count">не передано: %1$d</string>
-    <string name="offline_empty">Синхронизаций ещё не было. Остатки загружаются при включении «Офлайн» на экране сканирования.</string>
-    <string name="offline_summary">%1$s — %2$d наим. — %3$s</string>
-    <string name="offline_pending_in_snapshot">Не передано в документы: %1$d поз.</string>
-    <string name="doc_move">пер</string>
-    <string name="doc_supply">опр</string>
-    <string name="doc_loss">спис</string>
-    <string name="doc_move_title">Перемещение</string>
-    <string name="doc_supply_title">Оприходование</string>
-    <string name="doc_loss_title">Списание</string>
-    <string name="supply_number_or_id">Номер или ID оприходования</string>
-    <string name="loss_number_or_id">Номер или ID списания</string>
-    <string name="result_line_store">[%1$s] - (%2$s) - {%3$s}</string>
-    <string name="error_code_required">Введите код или штрихкод товара</string>
-    <string name="error_quantity_invalid">Некорректное количество: нужно число больше нуля</string>
-    <string name="error_unknown">Неизвестная ошибка</string>
-    <string name="error_unexpected">Неожиданная ошибка: %1$s</string>
-    <string name="error_document_not_configured">Документ «%1$s» не задан в настройках</string>
-    <string name="offline_no_data">Локальная копия остатков не загружена. Выключите и снова включите «Офлайн» при наличии связи.</string>
-    <string name="offline_product_missing">Товар «%1$s» не найден в локальной копии остатков</string>
-    <string name="offline_insufficient">Недостаточно товаров (в локальной копии: %1$s)</string>
-    <string name="sync_skipped">Не задан документ для: %1$s. Данные остались локально.</string>
-    <string name="sync_aborted">Синхронизация прервана: %1$s\nДанные сохранены локально.</string>
-    <string name="sync_done">Данные переданы: %1$d поз.</string>
-    <string name="sync_nothing">Остатки обновлены, передавать нечего</string>
-    <string name="internal_barcodes_only">Только внутренние штрихкоды</string>
-    <string name="internal_barcodes_helper">Учитывать только штрихкоды, начинающиеся с 2 (этикетки МойСклад). Штрихкоды производителей (EAN-13) при сканировании камерой игнорируются. Ручной ввод кода или артикула работает всегда.</string>
-    <string name="remove_confirm_title">Удаление из документа</string>
-    <string name="remove_confirm_text">Удалить из документа &lt;b&gt;%1$s&lt;/b&gt; товар: &lt;b&gt;%2$s&lt;/b&gt; кол-во: &lt;b&gt;%3$s&lt;/b&gt; код: &lt;b&gt;%4$s&lt;/b&gt;</string>
-    <string name="product_code_line">код: %1$s</string>
-    <string name="doc_genitive_move">перемещение</string>
-    <string name="doc_genitive_supply">оприходование</string>
-    <string name="doc_genitive_loss">списание</string>
-    <string name="yes">ДА</string>
-    <string name="no">НЕТ</string>
-    <string name="journal_clear">Очистить журнал</string>
-    <string name="journal_clear_confirm_title">Очистка журнала</string>
-    <string name="journal_clear_confirm_text">Очистить журнал последних операций? Неотправленные офлайн-сканы (выделены жирным) будут удалены из памяти и не попадут в МойСклад. Документы в МойСклад не изменятся.</string>
-    <string name="journal_cleared">Журнал очищен</string>
-    <string name="remove_offline_already_sent">Эта позиция уже выгружена в МойСклад. Удалить её можно в онлайн-режиме.</string>
-    <string name="sync_auto_done">Офлайн выключен. Выгружено позиций: %1$d</string>
-    <string name="sync_auto_failed">Офлайн не выключен — синхронизация не прошла: %1$s\nДанные сохранены локально.</string>
-    <string name="sync_time_short">%1$s</string>
-    <string name="offline_loaded">Остатки загружены %1$s</string>
-    <string name="offline_load_failed">Офлайн не включён — не удалось загрузить остатки: %1$s</string>
-    <string name="offline_load_failed_old">Остатки не обновлены (%1$s). Работа по копии от %2$s</string>
-    <string name="offline_off_nothing">Офлайн выключен</string>
-    <string name="offline_remnants_cleared">Локальные остатки удалены</string>
-    <string name="sync_failed_lines">Не принято сервером: %1$d поз. (%2$s) — выделены красным в журнале</string>
-    <string name="sync_failed_reason">Причина: %1$s</string>
-    <string name="sync_pending_left">Осталось в очереди: %1$d поз.</string>
-    <string name="journal_cleared_pending">Удалено неотправленных офлайн-позиций: %1$d</string>
-    <string name="export_title">Офлайн-сканы (; — разделитель, ;; — конец строки)</string>
-    <string name="export_copy">Копировать</string>
-    <string name="export_copied">Скопировано в буфер обмена</string>
-    <string name="export_empty">Неотправленных офлайн-сканов нет</string>
-    <string name="export_description">Выгрузить офлайн-сканы текстом</string>
-    <string name="close">Закрыть</string>
-    <string name="last_sync_title">Последняя синхронизация</string>
-    <string name="last_sync_at">Время: %1$s</string>
 </resources>

@@ -50,7 +50,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             val time = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(at))
             lines.add(0, app.getString(R.string.last_sync_at, time))
         }
-        val pending = offlineStore.load().pending.size
+        val pending = offlineStore.load().openEntries.size
         if (pending > 0) lines.add(app.getString(R.string.offline_pending_in_snapshot, pending))
         return lines
     }

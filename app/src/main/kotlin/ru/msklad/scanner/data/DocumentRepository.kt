@@ -2,31 +2,44 @@ package ru.msklad.scanner.data
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import ru.msklad.scanner.api.ApiException
 import ru.msklad.scanner.api.MoySkladApi
 import ru.msklad.scanner.api.apiCall
 import ru.msklad.scanner.api.href
+import ru.msklad.scanner.api.isRateLimited
 import ru.msklad.scanner.api.metaType
 import ru.msklad.scanner.api.obj
 import ru.msklad.scanner.api.rows
 import ru.msklad.scanner.api.str
-import ru.msklad.scanner.api.abortsBatch
-import ru.msklad.scanner.api.isRateLimited
 
-/** Строка очереди, которую сервер отверг (логическая ошибка), с текстом причины. */
-data class FailedLine(val line: PendingLine, val reason: String)
-
-/**
- * Итог выгрузки офлайн-очереди: сколько строк ушло, какие пропущены (не задан документ)
- * и какие отвергнуты сервером (например, «недостаточно товара»). Отвергнутые остаются в очереди.
- */
-data class SyncOutcome(
-    val sent: Int,
-    val skipped: List<PendingLine>,
-    val failed: List<FailedLine> = emptyList(),
+/** Результат загрузки локальной базы: остатки двух складов перемещения. */
+data class BaseLoad(
+    val sourceName: String,
+    val targetName: String,
+    val items: List<OfflineItem>,
 )
 
+/** Итог пакетной отправки одного документа. */
+data class PushReport(
+    val sent: Int = 0,
+    val confirmed: Int = 0,
+    val failed: List<FailedLine> = emptyList(),
+    val unconfirmed: List<JournalEntry> = emptyList(),
+)
+
+/** Строка, которую сервер или проверка доставки отклонили, с причиной. */
+data class FailedLine(val entry: JournalEntry, val reason: String)
+
+/**
+ * Вся работа с МойСклад: документы, локальная база остатков, пакетная запись позиций
+ * и проверка доставки.
+ *
+ * Пакетная отправка — главное отличие 1.8.0-lite: вместо двух запросов на каждую строку
+ * (GET документа + PUT документа) выполняется один GET позиций, затем по одному PUT на пачку
+ * товаров и один контрольный GET. При лимите 2 запроса в секунду это разница между
+ * «50 сканов = 100 секунд» и «50 сканов = 3 секунды».
+ */
 class DocumentRepository(private val api: MoySkladApi) {
 
     private var uomCache: Map<String, String>? = null
@@ -35,220 +48,112 @@ class DocumentRepository(private val api: MoySkladApi) {
 
     suspend fun findDocument(type: DocumentType, numberOrId: String): DocInfo = apiCall {
         val input = numberOrId.trim()
-        if (input.isEmpty()) throw emptyMessage(type)
+        if (input.isEmpty()) throw ApiException(emptyMessage(type))
         val doc = if (UUID_REGEX.matches(input)) {
             requestDocument(type, input.lowercase())
         } else {
             val found = requestList(type, "name=$input").rows().firstOrNull()
-                ?: throw notFound(type)
-            // Строка списка может не содержать раскрытых складов — дочитываем документ целиком.
+                ?: throw ApiException(notFoundMessage(type, input))
             requestDocument(type, found.str("id").orEmpty())
         }
         toDocInfo(type, doc)
     }
 
-    /**
-     * У `move` склады раскрываются через expand, у `enter` и `loss` expand может не поддерживаться.
-     * На 400 повторяем запрос без раскрытия — имя склада тогда дочитаем отдельно.
-     */
+    suspend fun document(type: DocumentType, id: String): JsonObject = apiCall {
+        api.document(type.apiName, id)
+    }
+
     private suspend fun requestDocument(type: DocumentType, id: String): JsonObject = try {
-        api.document(type.apiName, id, expand(type))
+        api.document(type.apiName, id)
     } catch (e: retrofit2.HttpException) {
         when (e.code()) {
-            404 -> throw notFound(type)
-            400 -> api.document(type.apiName, id, null)
+            404 -> throw ApiException(notFoundMessage(type, id))
+            400 -> throw ApiException(badRequestMessage(type))
             else -> throw e
         }
     }
 
     private suspend fun requestList(type: DocumentType, filter: String): JsonObject = try {
-        api.documents(type.apiName, filter, expand(type))
+        api.documents(type.apiName, filter)
     } catch (e: retrofit2.HttpException) {
-        if (e.code() == 400) api.documents(type.apiName, filter, null) else throw e
+        if (e.code() == 400) api.documents(type.apiName, filter) else throw e
     }
 
     private suspend fun toDocInfo(type: DocumentType, doc: JsonObject): DocInfo {
         val id = doc.str("id")
-        if (id.isNullOrBlank()) throw notFound(type)
+        if (id.isNullOrBlank()) throw ApiException(notFoundMessage(type, ""))
         val name = doc.str("name").orEmpty()
-        return if (type.hasTarget) {
-            DocInfo(type, id, name, doc.store("sourceStore", type), doc.store("targetStore", type))
-        } else {
-            DocInfo(type, id, name, doc.store("store", type))
-        }
+        val store = storeRef(doc.obj("store"), type, "склад")
+        val target = if (type.hasTarget) storeRef(doc.obj("target"), type, "склад-получатель") else null
+        return DocInfo(type = type, id = id, name = name, store = store, target = target)
     }
 
-    private fun expand(type: DocumentType): String =
-        if (type.hasTarget) "sourceStore,targetStore" else "store"
-
-    // ---------------------------------------------------------------- позиции документа
-
-    suspend fun addItem(doc: DocInfo, code: String, quantity: Double): AddResult = apiCall {
-        addToDocument(doc, findProduct(code.trim()), quantity)
+    private suspend fun storeRef(element: JsonObject?, type: DocumentType, field: String): StoreRef {
+        val href = element?.href()
+            ?: throw ApiException("В документе «${title(type)}» не указан $field")
+        val name = element.str("name")?.takeIf { it.isNotBlank() } ?: storeName(href)
+        return StoreRef(href, name)
     }
 
-    suspend fun addItemByHref(doc: DocInfo, productHref: String, quantity: Double): AddResult = apiCall {
-        // Фильтр id= принимает только UUID, полный href даёт 400 (ошибка 1014).
-        val product = api.assortment(filter = "id=${uuidOf(productHref)}").rows().firstOrNull()
-            ?: throw ApiException("Товар не найден на сервере МойСклад")
-        addToDocument(doc, product, quantity)
+    private suspend fun storeName(href: String): String = try {
+        api.store(href.substringAfterLast('/')).str("name").orEmpty()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        ""
     }
 
-    private suspend fun addToDocument(doc: DocInfo, product: JsonObject, quantity: Double): AddResult {
-        val type = product.metaType()
-        if (type != "product" && type != "variant") {
-            throw ApiException("Позиция «${product.str("name").orEmpty()}» не является товаром или модификацией")
-        }
-        val productHref = product.href() ?: throw ApiException("У товара нет ссылки meta")
-        val uom = uomName(product.obj("uom"))
+    // ---------------------------------------------------------------- локальная база
 
-        val docJson = api.document(doc.type.apiName, doc.id, "positions")
-        val applied = docJson.get("applicable")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: false
-        // В проведённом документе его позиции уже учтены в остатках, в непроведённом — нет.
-        val notYetInStock = if (applied) 0.0 else quantityInDocument(docJson, productHref)
-
-        val storeStock = stock(type, productHref, doc.store.href)
-        val sourceAfter: Double
-        val targetAfter: Double
-        val storeBefore: Double = when (doc.type) {
-            DocumentType.MOVE -> storeStock - notYetInStock
-            DocumentType.LOSS -> storeStock - notYetInStock
-            DocumentType.SUPPLY -> storeStock + notYetInStock
-        }
-
-        when (doc.type) {
-            DocumentType.MOVE -> {
-                if (quantity > storeBefore + EPSILON) throw insufficient(storeBefore)
-                val target = doc.target ?: throw ApiException("В перемещении не указан целевой склад")
-                val targetStock = stock(type, productHref, target.href) + notYetInStock
-                sourceAfter = storeBefore - quantity
-                targetAfter = targetStock + quantity
-            }
-
-            DocumentType.LOSS -> {
-                if (quantity > storeBefore + EPSILON) throw insufficient(storeBefore)
-                sourceAfter = storeBefore - quantity
-                targetAfter = 0.0
-            }
-
-            DocumentType.SUPPLY -> {
-                sourceAfter = storeBefore + quantity
-                targetAfter = 0.0
-            }
-        }
-
-        val positions = mergePosition(docJson, product, productHref, quantity)
-        api.updateDocument(doc.type.apiName, doc.id, JsonObject().apply { add("positions", positions) })
-
-        return AddResult(
-            docType = doc.type,
-            productName = product.str("name").orEmpty(),
-            productCode = product.str("code").orEmpty(),
-            productHref = productHref,
-            quantity = quantity,
-            uom = uom,
-            sourceAfter = sourceAfter,
-            targetAfter = targetAfter,
-            storeBefore = storeBefore,
-        )
-    }
-
-    suspend fun removeQuantity(doc: DocInfo, productHref: String, productName: String, quantity: Double) = apiCall {
-        val document = api.document(doc.type.apiName, doc.id, "positions")
-        val positions = JsonArray()
-        var found = false
-        var left = quantity
-        for (position in document.obj("positions")?.rows().orEmpty()) {
-            val copy = position.deepCopy()
-            // Один товар может стоять в документе несколькими строками: вычитаем по порядку,
-            // пока не израсходуем отменяемое количество.
-            if (left > EPSILON && copy.obj("assortment")?.href() == productHref) {
-                found = true
-                val current = copy.get("quantity")?.asDouble ?: 0.0
-                val rest = current - left
-                left -= current
-                if (rest > EPSILON) {
-                    copy.addProperty("quantity", rest)
-                } else {
-                    continue
-                }
-            }
-            positions.add(copy)
-        }
-        if (!found) throw ApiException("Позиции «$productName» уже нет в документе")
-        api.updateDocument(doc.type.apiName, doc.id, JsonObject().apply { add("positions", positions) })
-    }
-
-    suspend fun lookupProduct(code: String): ProductInfo = apiCall {
-        val product = findProduct(code.trim())
-        ProductInfo(
-            name = product.str("name").orEmpty(),
-            code = product.str("code").orEmpty(),
-            uom = uomName(product.obj("uom")),
-        )
-    }
-
-    // ---------------------------------------------------------------- офлайн-снимок
-
-    suspend fun loadSnapshot(move: DocInfo, supply: DocInfo?, loss: DocInfo?): OfflineSnapshot = apiCall {
-        val target = move.target ?: throw ApiException("В перемещении не указан целевой склад")
+    /**
+     * Собирает локальную базу: остатки склада-источника и склада-получателя перемещения.
+     *
+     * В базу попадают только товары с положительным остатком: в рабочей базе тысячи товаров
+     * и несколько складов, тянуть всю номенклатуру ради сканера бессмысленно и дорого.
+     */
+    suspend fun loadBase(move: DocInfo): BaseLoad = apiCall {
+        val target = move.target
+            ?: throw ApiException("В перемещении не указан склад-получатель")
         val sourceRows = stockRows(move.store.href)
         val targetRows = stockRows(target.href)
-
-        // Позиции документов корректировки тоже держим в индексе: товар может быть в документе,
-        // но уже отсутствовать в остатках склада.
-        val docRows = LinkedHashMap<String, Double>()
-        for (doc in listOfNotNull(supply, loss)) {
-            val positions = try {
-                documentPositions(doc.type, doc.id)
-            } catch (e: retrofit2.HttpException) {
-                if (e.code() == 404) emptyMap() else throw e
-            }
-            positions.forEach { (href, qty) -> docRows[href] = (docRows[href] ?: 0.0) + qty }
-        }
-
-        val hrefs = LinkedHashSet<String>()
-        hrefs.addAll(sourceRows.keys)
-        hrefs.addAll(targetRows.keys)
-        hrefs.addAll(docRows.keys)
-        val info = assortmentInfo(hrefs.toList())
-
-        val items = hrefs.mapNotNull { href ->
-            val source = sourceRows[href]
-            val targetRow = targetRows[href]
-            // В снимок идёт товар с положительным остатком хотя бы на одном из двух складов
-            // перемещения либо позиция документа корректировки. Нулевые остатки отбрасываем.
-            if (href !in docRows &&
-                (source?.qty ?: 0.0) <= EPSILON &&
-                (targetRow?.qty ?: 0.0) <= EPSILON
-            ) {
-                return@mapNotNull null
-            }
-            val known = info[href]
-            OfflineItem(
+        val items = LinkedHashMap<String, OfflineItem>(sourceRows.size + targetRows.size)
+        for ((href, row) in sourceRows) {
+            items[href] = OfflineItem(
                 href = href,
-                name = known?.name?.takeIf(String::isNotBlank) ?: source?.name ?: targetRow?.name.orEmpty(),
-                code = known?.code?.takeIf(String::isNotBlank) ?: source?.code ?: targetRow?.code.orEmpty(),
-                article = known?.article?.takeIf(String::isNotBlank)
-                    ?: source?.article ?: targetRow?.article.orEmpty(),
-                barcode = known?.barcode.orEmpty(),
-                uom = known?.uom?.takeIf(String::isNotBlank) ?: source?.uom ?: targetRow?.uom.orEmpty(),
-                sourceQty = source?.qty ?: 0.0,
-                targetQty = targetRow?.qty ?: 0.0,
+                name = row.name,
+                code = row.code,
+                article = row.article,
+                barcode = row.barcodes.firstOrNull().orEmpty(),
+                barcodes = row.barcodes,
+                uom = row.uom,
+                metaType = row.metaType,
+                sourceQty = row.qty,
+                targetQty = 0.0,
             )
         }
-
-        OfflineSnapshot(
-            moveId = move.id,
-            moveName = move.name,
-            savedAt = System.currentTimeMillis(),
+        for ((href, row) in targetRows) {
+            val exist = items[href]
+            items[href] = if (exist == null) {
+                OfflineItem(
+                    href = href,
+                    name = row.name,
+                    code = row.code,
+                    article = row.article,
+                    barcode = row.barcodes.firstOrNull().orEmpty(),
+                    barcodes = row.barcodes,
+                    uom = row.uom,
+                    metaType = row.metaType,
+                    sourceQty = 0.0,
+                    targetQty = row.qty,
+                )
+            } else {
+                exist.copy(targetQty = row.qty)
+            }
+        }
+        BaseLoad(
             sourceName = move.store.name,
             targetName = target.name,
-            sourceCount = items.count { it.sourceQty > EPSILON },
-            sourceTotal = items.sumOf { it.sourceQty },
-            targetCount = items.count { it.targetQty > EPSILON },
-            targetTotal = items.sumOf { it.targetQty },
-            items = items,
+            items = items.values.toList(),
         )
     }
 
@@ -256,186 +161,103 @@ class DocumentRepository(private val api: MoySkladApi) {
         val name: String,
         val code: String,
         val article: String,
+        val barcodes: List<String>,
         val uom: String,
+        val metaType: String,
         val qty: Double,
     )
 
-    /**
-     * Остатки по одному складу, постранично, с суммированием по товару.
-     *
-     * В результат попадают ТОЛЬКО строки с положительным остатком (`qty > EPSILON`): нулевые
-     * и отрицательные (пересорт) в офлайн-снимок не копируются. Полную номенклатуру не
-     * догружаем ни при каких условиях — в рабочей базе тысячи товаров и много складов.
-     */
     private suspend fun stockRows(storeHref: String): Map<String, StockRow> {
         val result = LinkedHashMap<String, StockRow>()
         var offset = 0
         while (true) {
             val rows = api.stock(filter = "store=$storeHref", offset = offset, limit = PAGE_LIMIT).rows()
             for (row in rows) {
-                // В отчёте report/stock/all строка описывает товар напрямую: в meta.href лежит
-                // ссылка на entity/product (или entity/variant), а поля assortment в ответе нет.
-                // Пока здесь читали только assortment, все строки пропускались и остатки
-                // приходили нулевыми — снимок загружался «пустым» без единой ошибки.
+                // В отчёте report/stock/all строка описывает товар напрямую: href лежит в meta.href,
+                // поля assortment в ответе нет.
                 val href = row.obj("assortment")?.href() ?: row.href() ?: continue
-                val qty = row.stockQuantity()
                 val previous = result[href]
                 result[href] = StockRow(
                     name = row.str("name") ?: previous?.name.orEmpty(),
                     code = row.str("code") ?: previous?.code.orEmpty(),
                     article = row.str("article") ?: previous?.article.orEmpty(),
+                    barcodes = barcodes(row).ifEmpty { previous?.barcodes.orEmpty() },
                     uom = uomName(row.obj("uom")).ifBlank { previous?.uom.orEmpty() },
-                    qty = (previous?.qty ?: 0.0) + qty,
+                    metaType = row.metaType() ?: previous?.metaType ?: "product",
+                    qty = (previous?.qty ?: 0.0) + row.stockQuantity(),
                 )
             }
             if (rows.size < PAGE_LIMIT) break
             offset += PAGE_LIMIT
             if (offset >= MAX_PAGES * PAGE_LIMIT) break
         }
-        // Только положительный остаток: ноль и минус в офлайн-снимок не копируем (AGENTS.md).
         return result.filterValues { it.qty > EPSILON }
     }
 
-    /** Остаток из строки отчёта: обычно `stock`, но при отдельных режимах приходит объект с `value`. */
-    private fun JsonObject.stockQuantity(): Double {
-        val raw = get("stock") ?: get("quantity") ?: return 0.0
-        if (raw.isJsonPrimitive) return raw.asDouble
-        if (!raw.isJsonObject) return 0.0
-        val nested = raw.asJsonObject.get("value") ?: return 0.0
-        return if (nested.isJsonPrimitive) nested.asDouble else 0.0
+    private fun barcodes(row: JsonObject): List<String> {
+        val element = row.get("barcodes") ?: return emptyList()
+        if (!element.isJsonArray) return emptyList()
+        return element.asJsonArray.mapNotNull { item ->
+            val obj = item.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            BARCODE_FIELDS.firstNotNullOfOrNull { obj.str(it)?.takeIf(String::isNotBlank) }
+        }.distinct()
     }
 
-    private suspend fun documentPositions(type: DocumentType, id: String): Map<String, Double> {
-        val doc = try {
-            api.document(type.apiName, id, "positions.assortment")
-        } catch (e: retrofit2.HttpException) {
-            if (e.code() == 400) api.document(type.apiName, id, "positions") else throw e
-        }
-        val result = LinkedHashMap<String, Double>()
-        doc.obj("positions")?.rows().orEmpty().forEach { position ->
-            val href = position.obj("assortment")?.href() ?: return@forEach
-            val qty = position.get("quantity")?.asDouble ?: 0.0
-            result[href] = (result[href] ?: 0.0) + qty
-        }
-        return result
+    private fun JsonObject.stockQuantity(): Double = when {
+        has("stock") -> get("stock").asDouble
+        has("quantity") -> get("quantity").asDouble
+        has("availableStock") -> get("availableStock").asDouble
+        else -> 0.0
     }
 
-    private data class ItemInfo(
-        val name: String,
-        val code: String,
-        val article: String,
-        val barcode: String,
-        val uom: String,
-    )
+    private suspend fun uomName(element: JsonObject?): String {
+        element?.str("name")?.takeIf { it.isNotBlank() }?.let { return it }
+        val fromDictionary = element?.href()?.let { href ->
+            uomDictionary()[href.substringAfterLast('/')]
+        }.orEmpty()
+        return fromDictionary.ifBlank { DEFAULT_UOM }
+    }
 
-    /**
-     * Название, код, артикул, штрихкод и единица измерения по ссылкам на товары.
-     * Запрашиваем батчами по фильтру id=..., чтобы не тянуть весь справочник.
-     */
-    private suspend fun assortmentInfo(hrefs: List<String>): Map<String, ItemInfo> {
-        if (hrefs.isEmpty()) return emptyMap()
-        val result = HashMap<String, ItemInfo>()
-        for (chunk in hrefs.chunked(ID_BATCH)) {
-            val rows = try {
-                // Только UUID, условия разделяются «;» (через «,» и с полным href API отвечает 400).
-                api.assortment(filter = chunk.joinToString(";") { "id=${uuidOf(it)}" }, limit = ID_BATCH).rows()
-            } catch (e: retrofit2.HttpException) {
-                if (e.code() == 400) continue else throw e
-            }
+    private suspend fun uomDictionary(): Map<String, String> {
+        uomCache?.let { return it }
+        val map = HashMap<String, String>()
+        runCatching {
+            val rows = api.uoms(limit = UOM_LIMIT).rows()
             for (row in rows) {
-                val href = row.href() ?: continue
-                val barcode = row.get("barcodes")
-                    ?.takeIf { it.isJsonArray }
-                    ?.asJsonArray
-                    ?.firstOrNull { it.isJsonObject }
-                    ?.asJsonObject
-                    ?.let { code -> BARCODE_FIELDS.firstNotNullOfOrNull { code.str(it)?.takeIf(String::isNotBlank) } }
-                result[href] = ItemInfo(
-                    name = row.str("name").orEmpty(),
-                    code = row.str("code").orEmpty(),
-                    article = row.str("article").orEmpty(),
-                    barcode = barcode.orEmpty(),
-                    uom = uomName(row.obj("uom")),
-                )
+                val id = row.str("id") ?: row.href()?.substringAfterLast('/') ?: continue
+                val name = row.str("name").orEmpty()
+                if (name.isNotBlank()) map[id] = name
             }
         }
-        return result
+        uomCache = map
+        return map
     }
 
-    // ---------------------------------------------------------------- выгрузка офлайн-очереди
+    // ---------------------------------------------------------------- позиции
+
+    /** Все позиции документа постранично, с раскрытым товаром. */
+    // ---------------------------------------------------------------- печать этикеток
 
     /**
-     * Отправляет накопленные в офлайне позиции в документы в порядке
-     * оприходование → списание → перемещение.
-     *
-     * Ошибка конкретной строки (недостаточно товара, товар удалён) не прерывает выгрузку — строка
-     * попадает в [SyncOutcome.failed] и остаётся в очереди. Прерывает выгрузку (исключение наружу) только
-     * потеря связи, отказ авторизации или перегрузка сервера: уже отправленные строки к этому моменту
-     * сняты через [onSent], повтор продолжит с оставшихся. На 429 делаем паузу и повторяем строку,
-     * чтобы не заспамить сервер; общий темп дополнительно ограничен RateLimitInterceptor.
+     * Поиск товара по точному коду, артикулу или штрихкоду — для экрана печати этикеток.
+     * Параметр `search` не используем: он отдаёт частичные совпадения и легко находит чужой товар.
      */
-    suspend fun pushPending(
-        docs: Map<DocumentType, DocInfo>,
-        pending: List<PendingLine>,
-        onProgress: (PendingLine) -> Unit = {},
-        onSent: (PendingLine) -> Unit = {},
-    ): SyncOutcome {
-        var sent = 0
-        val skipped = mutableListOf<PendingLine>()
-        val failed = mutableListOf<FailedLine>()
-        for (type in SYNC_ORDER) {
-            val lines = pending.filter { it.type == type }
-            if (lines.isEmpty()) continue
-            val doc = docs[type]
-            if (doc == null) {
-                skipped.addAll(lines)
-                continue
-            }
-            for (line in lines) {
-                onProgress(line)
-                var attempt = 0
-                while (true) {
-                    try {
-                        if (line.productHref.isNotBlank()) {
-                            addItemByHref(doc, line.productHref, line.quantity)
-                        } else {
-                            addItem(doc, line.code, line.quantity)
-                        }
-                        // Сразу сообщаем об отправленной строке: если следующая упадёт, эта не уйдёт повторно.
-                        onSent(line)
-                        sent++
-                        break
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        if (e.isRateLimited && attempt < RATE_LIMIT_RETRIES) {
-                            attempt++
-                            kotlinx.coroutines.delay(RATE_LIMIT_PAUSE_MS * attempt)
-                            continue
-                        }
-                        if (e.abortsBatch) throw e
-                        failed.add(FailedLine(line, e.message ?: e::class.java.simpleName))
-                        break
-                    }
-                }
-            }
-        }
-        return SyncOutcome(sent, skipped, failed)
+    suspend fun lookupProduct(code: String): ProductInfo = apiCall {
+        val trimmed = code.trim()
+        val product = findProduct(trimmed)
+        ProductInfo(
+            name = product.str("name").orEmpty(),
+            code = product.str("code").orEmpty(),
+            uom = uomName(product.obj("uom")),
+        )
     }
-
-    // ---------------------------------------------------------------- служебное
-
-    /** UUID сущности из href (`…/entity/product/<uuid>?expand=…` → `<uuid>`); UUID возвращается как есть. */
-    private fun uuidOf(hrefOrId: String): String =
-        hrefOrId.substringBefore('?').trimEnd('/').substringAfterLast('/')
 
     private suspend fun findProduct(code: String): JsonObject {
-        // Только точные фильтры: параметр search отдаёт частичные совпадения и приводит
-        // к добавлению чужого товара.
         for (field in SEARCH_FIELDS) {
             val row = try {
                 api.assortment(filter = "$field=$code").rows().firstOrNull()
             } catch (e: retrofit2.HttpException) {
+                // 400 — поле не поддерживает такой фильтр; пробуем следующее.
                 if (e.code() == 400) null else throw e
             }
             if (row != null) return row
@@ -443,134 +265,137 @@ class DocumentRepository(private val api: MoySkladApi) {
         throw ApiException("Товар с кодом или штрихкодом «$code» не найден")
     }
 
-    private suspend fun stock(type: String?, productHref: String, storeHref: String): Double {
-        val key = if (type == "variant") "variant" else "product"
-        val report = api.stock(
-            filter = "$key=$productHref;store=$storeHref",
-            groupBy = if (type == "variant") "variant" else null,
-        )
-        return report.rows().sumOf { row ->
-            row.get("stock")?.takeIf { it.isJsonPrimitive }?.asDouble ?: 0.0
+    suspend fun positions(type: DocumentType, id: String): List<JsonObject> = apiCall {
+        val result = mutableListOf<JsonObject>()
+        var offset = 0
+        while (true) {
+            val rows = api.positions(type.apiName, id, offset = offset, limit = PAGE_LIMIT).rows()
+            result.addAll(rows)
+            if (rows.size < PAGE_LIMIT) break
+            offset += PAGE_LIMIT
+            if (offset >= MAX_PAGES * PAGE_LIMIT) break
         }
+        result
     }
 
-    private fun quantityInDocument(doc: JsonObject, productHref: String): Double =
-        doc.obj("positions")?.rows().orEmpty()
-            .filter { it.obj("assortment")?.href() == productHref }
-            .sumOf { it.get("quantity")?.asDouble ?: 0.0 }
-
-    private fun mergePosition(
-        doc: JsonObject,
-        product: JsonObject,
-        productHref: String,
-        quantity: Double,
-    ): JsonArray {
-        val existing = doc.obj("positions")?.rows().orEmpty()
-        val result = JsonArray()
-        var firstIndex = -1
-        for (position in existing) {
-            val copy = position.deepCopy()
-            if (copy.obj("assortment")?.href() != productHref) {
-                result.add(copy)
-                continue
-            }
-            val current = copy.get("quantity")?.asDouble ?: 0.0
-            if (firstIndex < 0) {
-                copy.addProperty("quantity", current + quantity)
-                firstIndex = result.size()
-                result.add(copy)
-            } else {
-                // Дубли одной и той же позиции сворачиваем в первую строку, иначе товар
-                // попадает в документ несколько раз.
-                val first = result[firstIndex].asJsonObject
-                first.addProperty("quantity", (first.get("quantity")?.asDouble ?: 0.0) + current)
-            }
-        }
-        if (firstIndex < 0) {
-            result.add(JsonObject().apply {
-                add("assortment", JsonObject().apply { add("meta", product.obj("meta")) })
-                addProperty("quantity", quantity)
-            })
+    /** Количества по товарам: сумма по всем строкам документа. */
+    fun quantities(positions: List<JsonObject>): Map<String, Double> {
+        val result = HashMap<String, Double>(positions.size)
+        for (position in positions) {
+            val href = position.obj("assortment")?.href() ?: continue
+            val qty = position.get("quantity")?.asDouble ?: 0.0
+            result[href] = (result[href] ?: 0.0) + qty
         }
         return result
     }
 
-    private suspend fun JsonObject.store(field: String, type: DocumentType): StoreRef {
-        val store = obj(field)
-        val href = store?.href()
-            ?: throw ApiException("В документе «${title(type)}» не указан склад ($field)")
-        val name = store.str("name")?.takeIf { it.isNotBlank() } ?: storeName(href)
-        return StoreRef(href, name)
-    }
-
-    /** Склад без раскрытого имени дочитываем отдельным запросом `entity/store/{id}`. */
-    private suspend fun storeName(href: String): String = try {
-        api.store(href.substringAfterLast('/')).str("name").orEmpty()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        ""
-    }
-
     /**
-     * Единица измерения товара. В API `uom` — это meta-ссылка без имени, поэтому имя берём
-     * из раскрытого объекта, а если его нет — из справочника `entity/uom` по id из ссылки.
+     * Добавляет пачку товаров к позициям и записывает документ одним PUT.
+     *
+     * [positions] изменяется на месте: следующий пакет дописывается к уже отправленному,
+     * иначе каждый PUT затирал бы предыдущий — документ в МойСклад обновляется целиком.
      */
-    private suspend fun uomName(element: JsonObject?): String {
-        element?.str("name")?.takeIf { it.isNotBlank() }?.let { return it }
-        val fromDictionary = element?.href()?.let { href ->
-            uomDictionary()[href.substringAfterLast('/')]
-        }.orEmpty()
-        // У товара без явно заданной единицы МойСклад подставляет базовую единицу учёта.
-        // Без этого «шт» не показывалось вообще: поле uom в ответе просто отсутствует.
-        return fromDictionary.ifBlank { DEFAULT_UOM }
-    }
-
-    /** Справочник единиц измерения грузим один раз за сессию. */
-    private suspend fun uomDictionary(): Map<String, String> {
-        uomCache?.let { return it }
-        val map = HashMap<String, String>()
-        try {
-            api.uoms(limit = UOM_LIMIT).rows().forEach { row ->
-                val id = row.str("id") ?: return@forEach
-                map[id] = row.str("name").orEmpty()
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Справочник недоступен — работаем без единиц измерения, не ломая сканирование.
+    suspend fun putBatch(
+        type: DocumentType,
+        id: String,
+        positions: MutableList<JsonObject>,
+        batch: Map<String, Double>,
+        metaTypes: Map<String, String>,
+    ): Boolean = apiCall {
+        for ((href, quantity) in batch) {
+            mergePosition(positions, href, quantity, metaTypes[href] ?: "product")
         }
-        if (map.isNotEmpty()) uomCache = map
-        return map
+        val body = JsonObject().apply { add("positions", jsonArray(positions)) }
+        api.updateDocument(type.apiName, id, body)
+        true
     }
 
-    private fun insufficient(available: Double) =
-        ApiException("Недостаточно товаров (на складе: ${formatQuantity(maxOf(available, 0.0))})")
+    /** Проверка доставки: читает документ заново и возвращает фактические количества. */
+    suspend fun deliveredQuantities(type: DocumentType, id: String): Map<String, Double> =
+        quantities(positions(type, id))
 
-    private fun notFound(type: DocumentType) =
-        ApiException("Документ «${title(type)}» с таким номером или ID не найден")
+    private fun mergePosition(
+        positions: MutableList<JsonObject>,
+        href: String,
+        quantity: Double,
+        metaType: String,
+    ) {
+        val index = positions.indexOfFirst { it.obj("assortment")?.href() == href }
+        if (index >= 0) {
+            val position = positions[index]
+            val current = position.get("quantity")?.asDouble ?: 0.0
+            position.addProperty("quantity", current + quantity)
+            return
+        }
+        positions.add(
+            JsonObject().apply {
+                add(
+                    "assortment",
+                    JsonObject().apply {
+                        add(
+                            "meta",
+                            JsonObject().apply {
+                                addProperty("href", href)
+                                addProperty("type", metaType)
+                                addProperty("mediaType", "application/json")
+                            }
+                        )
+                    }
+                )
+                addProperty("quantity", quantity)
+            }
+        )
+    }
 
-    private fun emptyMessage(type: DocumentType) =
-        ApiException("Укажите номер или ID документа «${title(type)}» в настройках")
+    private fun jsonArray(positions: List<JsonObject>): JsonArray {
+        val array = JsonArray()
+        for (position in positions) array.add(position)
+        return array
+    }
 
-    private fun title(type: DocumentType) = when (type) {
+    /** Запрос с повтором на лимит частоты: 429 не должен терять пакет. */
+    suspend fun <T> withRateLimitRetry(attempts: Int = RATE_LIMIT_RETRIES, block: suspend () -> T): T {
+        var attempt = 0
+        while (true) {
+            try {
+                return block()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!e.isRateLimited || attempt >= attempts) throw e
+                attempt++
+                delay(RATE_LIMIT_PAUSE_MS * attempt)
+            }
+        }
+    }
+
+    private fun title(type: DocumentType): String = when (type) {
         DocumentType.MOVE -> "Перемещение"
         DocumentType.SUPPLY -> "Оприходование"
         DocumentType.LOSS -> "Списание"
     }
 
+    private fun emptyMessage(type: DocumentType) = "Укажите номер или ID документа «${title(type)}»"
+
+    private fun badRequestMessage(type: DocumentType) =
+        "МойСклад не принял запрос документа «${title(type)}»"
+
+    private fun notFoundMessage(type: DocumentType, input: String) =
+        if (input.isBlank()) "Документ «${title(type)}» не найден"
+        else "Документ «${title(type)}» «$input» не найден"
+
     private companion object {
-        const val EPSILON = 1e-9
-        const val RATE_LIMIT_RETRIES = 3
-        const val RATE_LIMIT_PAUSE_MS = 3000L
+        val UUID_REGEX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
         const val PAGE_LIMIT = 1000
-        const val MAX_PAGES = 20
-        const val ID_BATCH = 50
-        const val UOM_LIMIT = 100
+        const val MAX_PAGES = 50
+        const val UOM_LIMIT = 1000
         const val DEFAULT_UOM = "шт"
-        val SYNC_ORDER = listOf(DocumentType.SUPPLY, DocumentType.LOSS, DocumentType.MOVE)
-        val SEARCH_FIELDS = listOf("barcode", "code", "article")
-        val BARCODE_FIELDS = listOf("ean13", "ean8", "code128", "gtin", "gtin13", "itf14")
-        val UUID_REGEX = Regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
+        const val RATE_LIMIT_RETRIES = 3
+        const val RATE_LIMIT_PAUSE_MS = 1000L
+        const val EPSILON = 1e-9
+        val BARCODE_FIELDS = listOf("code", "barcode", "value")
+
+        /** Поля, по которым ищем товар точным фильтром на экране печати этикеток. */
+        val SEARCH_FIELDS = listOf("code", "article", "barcode")
     }
 }

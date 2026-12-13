@@ -36,7 +36,7 @@ data class FailedLine(val entry: JournalEntry, val reason: String)
  * и проверка доставки.
  *
  * Пакетная отправка — главное отличие 1.8.0-lite: вместо двух запросов на каждую строку
- * (GET документа + PUT документа) выполняется один GET позиций, затем по одному PUT на пачку
+ * (GET документа + PUT документа) выполняется один GET позиций, затем по одному PATCH на пачку
  * товаров и один контрольный GET. При лимите 2 запроса в секунду это разница между
  * «50 сканов = 100 секунд» и «50 сканов = 3 секунды».
  */
@@ -290,67 +290,78 @@ class DocumentRepository(private val api: MoySkladApi) {
     }
 
     /**
-     * Добавляет пачку товаров к позициям и записывает документ одним PUT.
+     * Записывает пачку целевых количеств одним PATCH документа.
      *
-     * [positions] изменяется на месте: следующий пакет дописывается к уже отправленному,
-     * иначе каждый PUT затирал бы предыдущий — документ в МойСклад обновляется целиком.
+     * В теле только позиции этой пачки: существующая адресуется своим `meta` (он пришёл вместе
+     * с позициями, поэтому тип ссылки заведомо верный), новая — `assortment.meta` товара.
+     * Остальные позиции документа PATCH не трогает: правки из веб-интерфейса и со второго ТСД
+     * не затираются, а размер запроса не растёт вместе с числом позиций в накладной.
+     *
+     * Количество абсолютное — сервер получает готовое значение, а не приращение, поэтому
+     * повторная отправка той же пачки не меняет результат.
+     *
+     * Возвращает товары, которые не отправлены из-за дублей в документе: две позиции с одним
+     * товаром обновить предсказуемо нельзя, такие строки уходят в ошибку с пояснением.
      */
-    suspend fun putBatch(
+    suspend fun putPositions(
         type: DocumentType,
         id: String,
-        positions: MutableList<JsonObject>,
-        batch: Map<String, Double>,
+        existing: List<JsonObject>,
+        targets: Map<String, Double>,
         metaTypes: Map<String, String>,
-    ): Boolean = apiCall {
-        for ((href, quantity) in batch) {
-            mergePosition(positions, href, quantity, metaTypes[href] ?: "product")
+    ): Set<String> = apiCall {
+        val byHref = existing.groupBy { position -> position.obj("assortment")?.href() ?: "" }
+        val duplicates = HashSet<String>()
+
+        val positions = JsonArray()
+        for ((href, quantity) in targets) {
+            val rows = byHref[href].orEmpty()
+            if (rows.size > 1) {
+                duplicates.add(href)
+                continue
+            }
+            val meta = rows.firstOrNull()?.obj("meta")
+            positions.add(
+                JsonObject().apply {
+                    if (meta != null) add("meta", meta) else add("assortment", assortmentLink(href, metaTypes[href] ?: "product"))
+                    addProperty("quantity", quantity)
+                }
+            )
         }
-        val body = JsonObject().apply { add("positions", jsonArray(positions)) }
-        api.updateDocument(type.apiName, id, body)
-        true
+        if (positions.size() == 0) return@apiCall duplicates
+
+        val body = JsonObject().apply { add("positions", positions) }
+        val response = api.updateDocument(type.apiName, id, body)
+        // 200 с errors внутри — не успех: иначе строки уйдут в «отправлено» и разбирательство
+        // отложится до сверки в конце.
+        errorMessageOf(response)?.let { message -> throw ApiException(message) }
+        duplicates
     }
 
     /** Проверка доставки: читает документ заново и возвращает фактические количества. */
     suspend fun deliveredQuantities(type: DocumentType, id: String): Map<String, Double> =
         quantities(positions(type, id))
 
-    private fun mergePosition(
-        positions: MutableList<JsonObject>,
-        href: String,
-        quantity: Double,
-        metaType: String,
-    ) {
-        val index = positions.indexOfFirst { it.obj("assortment")?.href() == href }
-        if (index >= 0) {
-            val position = positions[index]
-            val current = position.get("quantity")?.asDouble ?: 0.0
-            position.addProperty("quantity", current + quantity)
-            return
+    /** Meta-ссылка на новый товар для позиции документа. */
+    private fun assortmentLink(href: String, metaType: String): JsonObject =
+        JsonObject().apply {
+            add(
+                "meta",
+                JsonObject().apply {
+                    addProperty("href", href)
+                    addProperty("type", metaType)
+                    addProperty("mediaType", "application/json")
+                }
+            )
         }
-        positions.add(
-            JsonObject().apply {
-                add(
-                    "assortment",
-                    JsonObject().apply {
-                        add(
-                            "meta",
-                            JsonObject().apply {
-                                addProperty("href", href)
-                                addProperty("type", metaType)
-                                addProperty("mediaType", "application/json")
-                            }
-                        )
-                    }
-                )
-                addProperty("quantity", quantity)
-            }
-        )
-    }
 
-    private fun jsonArray(positions: List<JsonObject>): JsonArray {
-        val array = JsonArray()
-        for (position in positions) array.add(position)
-        return array
+    /** Первое сообщение из `errors` ответа МойСклад, если оно там есть. */
+    private fun errorMessageOf(response: JsonObject): String? {
+        val errors = response.get("errors") ?: return null
+        if (!errors.isJsonArray) return null
+        val first = errors.asJsonArray.firstOrNull() ?: return null
+        val message = first.takeIf { it.isJsonObject }?.asJsonObject?.str("error")
+        return message?.takeIf { it.isNotBlank() }
     }
 
     /** Запрос с повтором на лимит частоты: 429 не должен терять пакет. */

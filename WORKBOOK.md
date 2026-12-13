@@ -9,11 +9,11 @@
 
 ## Состояние проекта
 
-- `main`, версия **1.7.0** (`versionCode` 12), тег `v1.7.0`. Один модуль `app` (Kotlin, minSdk 24,
-  compileSdk/targetSdk 34, ViewBinding, Retrofit + Gson + OkHttp, CameraX, ML Kit barcode-scanning).
-- Текущая работа — ветка `feat/1.8.0-lite` (от `main` 1.7.0, версия в `build.gradle.kts` поднята до 1.8.0 / `versionCode` 13):
-  переработка экрана, журнал строк, пакетная отправка. Параллельно в origin есть ветка
-  `feat/1.8.0-hybrid` с другим подходом — при слиянии версий не смешивать вслепую.
+- `main`, версия **1.8.0** (`versionCode` 13), тег `v1.8.0`, релиз «Версия 1.8.0» с `msklad-1.8.0-debug.apk`.
+  Один модуль `app` (Kotlin, minSdk 24, compileSdk/targetSdk 34, ViewBinding, Retrofit + Gson + OkHttp,
+  CameraX, ML Kit barcode-scanning).
+- Текущая работа — ветка `feat/1.8.0-lite` влита в `main` через PR и удалённой не удалялась; параллельно в origin
+  остаётся ветка `feat/1.8.0-hybrid` с другим подходом — при слиянии версий не смешивать вслепую.
 - Три документа: «Перемещение» `entity/move`, «Оприходование» `entity/enter`, «Списание» `entity/loss`.
 - Сборка/проверка — только GitHub Actions (`assembleDebug`); локально `./gradlew` не запускается,
   unit-тестов в проекте нет, проверка — сборка + ручной сценарий на тестовом аккаунте.
@@ -81,7 +81,7 @@
   отсортирован по версиям). Проверено: неиспользуемых ресурсов, TODO, `!!` нет; labelserver — pyflakes чисто;
   `meta.href` строк `report/stock/all` содержит `?expand=supplier`, `href()` его отрезает. Сборка PR и main
   в Actions — success, релиз `v1.7.0` с `msklad-1.7.0-debug.apk`, `latest` обновлён CI.
-- **1.8.0** (ветка `feat/1.8.0-lite`, 1.8.0 / 13) — экран переработан: журнал строк отдельными
+- **1.8.0** (слита в `main` через PR, 1.8.0 / 13, тег `v1.8.0`, релиз с `msklad-1.8.0-debug.apk`) — экран переработан: журнал строк отдельными
   пунктами (`item_journal`), удалены неиспользуемые разметки и иконки; логика разложена на
   `CodeInput` (разбор кода с количеством), `BatchPlanner` (агрегация сканов по товару, сверка
   доставки с допуском, пачки для запросов) и `SyncEngine` (пакетная запись по типам документов

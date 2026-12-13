@@ -314,6 +314,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     batchSize = settings.batchSize,
                     metaTypes = metaTypes,
                     onSent = { sent -> markSent(sent) },
+                    // База сохраняется сразу: если процесс убьют посреди пачек, повторная
+                    // отправка пойдёт от того же числа и не удвоит количество в документе.
+                    onBaseline = { type, href, value -> save(_snapshot.value.withBaseline(type, href, value)) },
                     onStage = { text -> _status.value = text },
                 )
                 val message = apply(outcome, checking = false)

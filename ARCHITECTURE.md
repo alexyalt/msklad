@@ -19,8 +19,8 @@ Retrofit 2 + Gson + OkHttp, CameraX + ML Kit barcode, корутины + StateFl
 | `api` | `ApiFactory.kt` | OkHttp + Basic auth + `RateLimitInterceptor` (2 запроса/сек) |
 | `api` | `ApiException.kt` | `ApiException`, `apiCall {}` — единый маппинг ошибок в русские сообщения |
 | `api` | `Json.kt` | Хелперы Gson: `obj`, `str`, `rows`, `href`, `metaType` |
-| `data` | `DocumentRepository.kt` | Сетевой слой МойСклад по документам: поиск, чтение, остатки, сбор офлайн-снимка, запись пачки позиций (`putBatch`), чтение фактических количеств после отправки (`deliveredQuantities`) |
-| `data` | `BatchPlanner.kt` | Чистая логика отправки вне Android и сети: агрегация сканов по товару (`aggregate`), ожидаемое количество (`expected`), подтверждение доставки с допуском (`delivered`), пачки запросов (`chunks`) |
+| `data` | `DocumentRepository.kt` | Сетевой слой МойСклад по документам: поиск, чтение, остатки, сбор офлайн-снимка, запись пачки позиций одним PATCH (`putPositions`), чтение фактических количеств после отправки (`deliveredQuantities`) |
+| `data` | `BatchPlanner.kt` | Чистая логика отправки вне Android и сети: агрегация сканов по товару (`aggregate`), целевое количество от базы (`targets`, `baselineOf`), что уже доехало и что ещё нужно (`delivered`, `pending`, `reached` с допуском), пачки запросов (`chunks`) |
 | `data` | `CodeInput.kt` | Разбор кода: нормализация (`clean`), фильтр внутренних штрихкодов (`isInternal`), допуск к сканеру и `parseQuantity` для кода с количеством |
 | `data` | `SyncEngine.kt` | Порядок выгрузки журнала: типы строго О → С → П, позиции документа читаются один раз, пачки по `BatchPlanner`, перечитывание и подтверждение только реально доехавшего, обрыв только по `abortsBatch` |
 | `data` | `OfflineStore.kt` | Персистенция офлайн-снимка, очереди неотправленных позиций и резолвнутых документов (SharedPreferences + Gson) |
@@ -57,7 +57,7 @@ Retrofit 2 + Gson + OkHttp, CameraX + ML Kit barcode, корутины + StateFl
 ### Онлайн-скан
 `MainActivity` (камера/клавиатура) → `MainViewModel.submit(code, qty)` → `DocumentRepository.addItem(doc, …)`
 → `entity/assortment` (поиск товара) → `entity/{type}/{id}` (позиции) → `report/stock/all` (остатки)
-→ `PUT entity/{type}/{id}` (позиции) → `AddResult` → `ResultState.Success` → отрисовка «ИЗ → В» + uom.
+→ `PATCH entity/{type}/{id}` (позиции) → `AddResult` → `ResultState.Success` → отрисовка «ИЗ → В» + uom.
 
 ### Офлайн-снимок (загрузка при включении переключателя «Офлайн» на экране сканирования)
 `MainViewModel.setOffline(true)` → `enableOffline()` → `DocumentRepository.loadSnapshot(move, supply, loss)`:
@@ -88,6 +88,15 @@ Retrofit 2 + Gson + OkHttp, CameraX + ML Kit barcode, корутины + StateFl
   (строка остаётся в очереди, в журнале жирная + красная);
 - прерывает выгрузку только `Throwable.abortsBatch` (IOException, 401/403, 429 после 3 повторов с паузой, 5xx) —
   повторная синхронизация продолжает с оставшихся строк; темп запросов ограничен `RateLimitInterceptor` (2/с).
+- **целевое количество абсолютное** (с 1.8.1): по товару считается `база + весь журнал`, база пишется в
+  строку журнала (`JournalEntry.baseline`) при первой отправке и переживает перезапуск приложения, поэтому
+  повтор после сбоя не удваивает количество; уже доехавшее пропускается без запроса (`BatchPlanner.pending`);
+- запись — `PATCH entity/{type}/{id}` с позициями только текущей пачки (`putPositions`): существующая
+  адресуется своим `meta`, новая — `assortment.meta`; остальные позиции документа и правки из
+  веб-интерфейса PATCH не задевает;
+- две позиции с одним товаром в документе не обновляются вслепую — такие строки уходят в ошибку
+  с просьбой свести позиции вручную;
+- сверка с допуском `BatchPlanner.TOLERANCE` (1e-3): `quantity` хранится с точностью до тысячных.
 Ручная синхронизация (стрелки, только офлайн) = выгрузка + перезагрузка остатков. Слева от стрелок — время
 последней синхронизации (`lastSyncAt`), рядом кнопка текстовой выгрузки.
 Выключение переключателя → `disableOffline()`: выгрузка очереди; если очередь опустела — `goOnline()`:

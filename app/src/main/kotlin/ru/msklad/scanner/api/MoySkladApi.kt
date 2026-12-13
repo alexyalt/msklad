@@ -31,6 +31,20 @@ interface MoySkladApi {
         @Query("expand") expand: String? = null,
     ): JsonObject
 
+    /**
+     * Позиции документа постранично. Нужны и для пакетной отправки, и для проверки доставки:
+     * раскрытые в документе `positions` API отдаёт не больше 100 строк, а в накладной их
+     * может быть несколько сотен.
+     */
+    @GET("entity/{type}/{id}/positions")
+    suspend fun positions(
+        @Path("type") type: String,
+        @Path("id") id: String,
+        @Query("offset") offset: Int = 0,
+        @Query("limit") limit: Int = 1000,
+        @Query("expand") expand: String? = "assortment",
+    ): JsonObject
+
     @PUT("entity/{type}/{id}")
     suspend fun updateDocument(
         @Path("type") type: String,

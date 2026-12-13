@@ -1,152 +1,219 @@
 package ru.msklad.scanner.data
 
-/** Товар в локальной копии: справочные данные + остатки на исходном и целевом складе. */
+/**
+ * Товар локальной офлайн-базы: справочные данные и остатки на исходном и целевом складах.
+ *
+ * `barcodes` — все штрихкоды товара (внутренние и внешние). Поле `barcode` оставлено ради
+ * совместимости со снапшотами версий до 1.8.0, где хранился только первый штрихкод.
+ */
 data class OfflineItem(
-    val href: String,
-    val name: String,
-    val code: String,
-    val article: String,
-    val barcode: String,
-    val uom: String,
-    val sourceQty: Double,
-    val targetQty: Double,
-)
-
-/** Позиция, накопленная в офлайн-режиме и ожидающая отправки в документ. */
-data class PendingLine(
-    val type: DocumentType,
-    val productHref: String,
-    val code: String,
-    val name: String,
-    val quantity: Double,
-    val uom: String,
-)
+    val href: String = "",
+    val name: String = "",
+    val code: String = "",
+    val article: String = "",
+    val barcode: String = "",
+    val barcodes: List<String> = emptyList(),
+    val uom: String = "",
+    /** Тип сущности для meta-ссылки: product или variant. */
+    val metaType: String = "product",
+    val sourceQty: Double = 0.0,
+    val targetQty: Double = 0.0,
+) {
+    /** Все известные штрихкоды товара, включая единственный из старых снапшотов. */
+    val allBarcodes: List<String>
+        get() = when {
+            barcodes.isNotEmpty() -> barcodes
+            barcode.isNotBlank() -> listOf(barcode)
+            else -> emptyList()
+        }
+}
 
 /**
- * Локальный снимок остатков + очередь неотправленных позиций.
+ * Состояние строки журнала.
  *
- * `items` — базовый остаток, каким он был на сервере в момент последней загрузки (плюс уже
- * отправленные операции, см. [baked]). `pending` — операции, которых на сервере ещё нет.
- * Текущий («живой») остаток = `items` + вклад всех строк `pending`, см. [sourceQty] и [targetQty].
+ * QUEUED    — накопили локально, на сервер ещё не отправляли;
+ * SENT      — отправлено в документ пакетом, доставка ещё не проверена;
+ * ERROR     — сервер отказал в строке (недостаточно товара, товар удалён и т.п.),
+ *             строка остаётся в журнале до ручного удаления или повторной отправки;
+ * CONFIRMED — доставка подтверждена чтением документа. Такие строки «запекаются» в базовый
+ *             остаток и удаляются из журнала автоматически.
+ */
+enum class LineState { QUEUED, SENT, CONFIRMED, ERROR }
+
+/**
+ * Строка журнала операций: одно сканирование или один ручной ввод.
  *
- * Так сделано намеренно: офлайн-оприходование сразу увеличивает остаток для списания
- * и перемещения, офлайн-списание его уменьшает, офлайн-перемещение перекладывает товар
- * на целевой склад. Очистка очереди или удаление позиции из журнала автоматически
- * возвращает остаток к базовому, а успешная отправка на сервер «запекает» изменение в базовый.
+ * Товар может встречаться несколько раз, поэтому суммировать всё в одну строку нельзя —
+ * иначе не видно, что и когда было отсканировано.
+ */
+data class JournalEntry(
+    val seq: Long = 0L,
+    val code: String = "",
+    val name: String = "",
+    val productHref: String = "",
+    val quantity: Double = 0.0,
+    val docType: DocumentType = DocumentType.MOVE,
+    val uom: String = "",
+    val state: LineState = LineState.QUEUED,
+    val error: String = "",
+    val createdAt: Long = 0L,
+    val sentAt: Long = 0L,
+) {
+    val isOpen: Boolean
+        get() = state == LineState.QUEUED || state == LineState.SENT || state == LineState.ERROR
+
+    /** Вклад строки в остаток склада-источника (для списания и перемещения — вычитание). */
+    fun sourceEffect(): Double = when (docType) {
+        DocumentType.MOVE, DocumentType.LOSS -> -quantity
+        DocumentType.SUPPLY -> quantity
+    }
+
+    /** Вклад строки в остаток склада-получателя (есть только у перемещения). */
+    fun targetEffect(): Double = if (docType == DocumentType.MOVE) quantity else 0.0
+}
+
+/**
+ * Локальная база приложения: товары с остатками, журнал операций и служебные отметки.
+ *
+ * Модель намеренно простая и единая для всех документов:
+ * - [items] — остатки такими, какими их отдал сервер при последней загрузке базы
+ *   (плюс уже подтверждённые операции, они «запекаются» в базу);
+ * - [entries] — журнал: всё, что отсканировано и ещё не подтверждено сервером;
+ * - живой остаток = [items] + вклад строк журнала, см. [liveItems].
+ *
+ * Такой подход даёт одну точку правды: удаление строки из журнала автоматически
+ * возвращает остаток к базовому, а подтверждение доставки переносит изменение в базу.
  */
 data class OfflineSnapshot(
-    val moveId: String = "",
-    val moveName: String = "",
+    val schema: Int = SCHEMA,
     val savedAt: Long = 0L,
     val sourceName: String = "",
     val targetName: String = "",
-    val sourceCount: Int = 0,
-    val sourceTotal: Double = 0.0,
-    val targetCount: Int = 0,
-    val targetTotal: Double = 0.0,
     val items: List<OfflineItem> = emptyList(),
-    val pending: List<PendingLine> = emptyList(),
+    val entries: List<JournalEntry> = emptyList(),
+    val nextSeq: Long = 1L,
 ) {
-    val hasData: Boolean get() = items.isNotEmpty()
+    val hasBase: Boolean get() = items.isNotEmpty()
 
-    fun pendingQuantity(type: DocumentType, href: String): Double =
-        pending.filter { it.type == type && it.productHref == href }.sumOf { it.quantity }
+    /** Открытые (не подтверждённые) строки журнала. */
+    val openEntries: List<JournalEntry> get() = entries.filter { it.isOpen }
 
-    fun find(code: String): OfflineItem? {
-        val key = code.trim()
-        if (key.isEmpty()) return null
-        return items.firstOrNull { it.barcode.isNotEmpty() && it.barcode == key }
-            ?: items.firstOrNull { it.code.isNotEmpty() && it.code == key }
-            ?: items.firstOrNull { it.article.isNotEmpty() && it.article == key }
-    }
+    /** Строки, которые ещё ни разу не ушли на сервер. */
+    val queuedEntries: List<JournalEntry> get() = entries.filter { it.state == LineState.QUEUED }
 
-    /** Вклад офлайн-операции в остаток склада, с которого работаем (Источник «ИЗ»). */
-    private fun PendingLine.sourceEffect(): Double = when (type) {
-        DocumentType.SUPPLY -> quantity
-        DocumentType.LOSS, DocumentType.MOVE -> -quantity
-    }
+    /** Строки, отправленные, но без подтверждения доставки. */
+    val sentEntries: List<JournalEntry> get() = entries.filter { it.state == LineState.SENT }
 
-    /** Вклад офлайн-операции в остаток целевого склада («В»); влияет только перемещение. */
-    private fun PendingLine.targetEffect(): Double =
-        if (type == DocumentType.MOVE) quantity else 0.0
+    val errorEntries: List<JournalEntry> get() = entries.filter { it.state == LineState.ERROR }
 
-    /** Суммарное изменение остатка склада-источника от всех неотправленных операций. */
-    fun sourceDelta(href: String): Double =
-        pending.filter { it.productHref == href }.sumOf { it.sourceEffect() }
+    fun entry(seq: Long): JournalEntry? = entries.firstOrNull { it.seq == seq }
 
-    /** Суммарное изменение остатка целевого склада от всех неотправленных операций. */
-    fun targetDelta(href: String): Double =
-        pending.filter { it.productHref == href }.sumOf { it.targetEffect() }
+    fun addEntry(entry: JournalEntry): OfflineSnapshot =
+        copy(entries = entries + entry, nextSeq = maxOf(nextSeq, entry.seq + 1))
 
-    /** Живой остаток склада-источника: базовый + неотправленные офлайн-операции. */
-    fun sourceQty(href: String): Double =
-        (items.firstOrNull { it.href == href }?.sourceQty ?: 0.0) + sourceDelta(href)
+    fun replaceEntry(entry: JournalEntry): OfflineSnapshot =
+        copy(entries = entries.map { if (it.seq == entry.seq) entry else it })
 
-    /** Живой остаток целевого склада: базовый + неотправленные перемещения. */
-    fun targetQty(href: String): Double =
-        (items.firstOrNull { it.href == href }?.targetQty ?: 0.0) + targetDelta(href)
+    fun withoutEntry(seq: Long): OfflineSnapshot =
+        copy(entries = entries.filterNot { it.seq == seq })
 
-    /** Доступно к списанию/перемещению в офлайне с учётом всех неотправленных операций. */
-    fun available(href: String): Double = sourceQty(href)
-
-    /** Снимок с «живыми» остатками — для показа сводок, пока очередь не отправлена. */
-    fun effective(): OfflineSnapshot = if (pending.isEmpty()) this else recomputed(
-        items.map { item ->
-            item.copy(
-                sourceQty = item.sourceQty + sourceDelta(item.href),
-                targetQty = item.targetQty + targetDelta(item.href),
-            )
-        }
-    )
-
-    fun withPending(line: PendingLine): OfflineSnapshot {
-        val index = pending.indexOfFirst { it.type == line.type && it.productHref == line.productHref }
-        val updated = pending.toMutableList()
-        if (index >= 0) {
-            val old = updated[index]
-            updated[index] = old.copy(quantity = old.quantity + line.quantity)
-        } else {
-            updated.add(line)
-        }
-        return copy(pending = updated)
-    }
-
-    fun withoutPending(type: DocumentType, href: String): OfflineSnapshot =
-        copy(pending = pending.filterNot { it.type == type && it.productHref == href })
-
-    fun withoutPendingType(type: DocumentType, href: String, quantity: Double): OfflineSnapshot {
-        val updated = pending.toMutableList()
-        val index = updated.indexOfFirst { it.type == type && it.productHref == href }
-        if (index < 0) return this
-        val old = updated[index]
-        val left = old.quantity - quantity
-        if (left > EPSILON) updated[index] = old.copy(quantity = left) else updated.removeAt(index)
-        return copy(pending = updated)
-    }
+    fun withEntries(list: List<JournalEntry>): OfflineSnapshot = copy(entries = list)
 
     /**
-     * Переносит операцию из очереди в базовый остаток: сервер её уже принял,
-     * поэтому она больше не должна учитываться как «неотправленная».
+     * Переносит подтверждённую строку в базовый остаток и убирает её из журнала.
+     * После этого локальный остаток не меняется: строка перестала быть «висящей».
      */
-    fun baked(line: PendingLine): OfflineSnapshot {
+    fun baked(entry: JournalEntry): OfflineSnapshot {
         val updated = items.map { item ->
-            if (item.href != line.productHref) item else item.copy(
-                sourceQty = item.sourceQty + line.sourceEffect(),
-                targetQty = item.targetQty + line.targetEffect(),
+            if (item.href != entry.productHref) item else item.copy(
+                sourceQty = item.sourceQty + entry.sourceEffect(),
+                targetQty = item.targetQty + entry.targetEffect(),
             )
         }
-        return recomputed(updated).withoutPendingType(line.type, line.productHref, line.quantity)
+        return copy(items = updated).withoutEntry(entry.seq)
     }
 
-    private fun recomputed(items: List<OfflineItem>): OfflineSnapshot = copy(
-        items = items,
-        sourceCount = items.count { it.sourceQty > EPSILON },
-        sourceTotal = items.sumOf { it.sourceQty },
-        targetCount = items.count { it.targetQty > EPSILON },
-        targetTotal = items.sumOf { it.targetQty },
-    )
+    /** Остатки с учётом всех строк журнала. */
+    fun liveItems(): List<OfflineItem> {
+        if (entries.isEmpty()) return items
+        val deltas = HashMap<String, DoubleArray>()
+        for (entry in entries) {
+            if (entry.productHref.isBlank()) continue
+            val delta = deltas.getOrPut(entry.productHref) { DoubleArray(2) }
+            delta[0] += entry.sourceEffect()
+            delta[1] += entry.targetEffect()
+        }
+        return items.map { item ->
+            val delta = deltas[item.href] ?: return@map item
+            item.copy(sourceQty = item.sourceQty + delta[0], targetQty = item.targetQty + delta[1])
+        }
+    }
+
+    /** Живой остаток товара на складе-источнике. */
+    fun liveSourceQty(href: String): Double {
+        val base = items.firstOrNull { it.href == href }?.sourceQty ?: 0.0
+        return base + entries.filter { it.productHref == href }.sumOf { it.sourceEffect() }
+    }
+
+    /** Живой остаток товара на складе-получателе. */
+    fun liveTargetQty(href: String): Double {
+        val base = items.firstOrNull { it.href == href }?.targetQty ?: 0.0
+        return base + entries.filter { it.productHref == href }.sumOf { it.targetEffect() }
+    }
+
+    fun totalQuantity(type: DocumentType): Double =
+        entries.filter { it.docType == type }.sumOf { it.quantity }
+
+    fun count(type: DocumentType): Int = entries.count { it.docType == type }
+
+    /**
+     * Поиск товара в локальной базе.
+     *
+     * Порядок: точный штрихкод → код → артикул → (только для ручного ввода) название.
+     * Сканер не ищет по названию: случайное совпадение подстроки на складе дороже,
+     * чем понять, что код не найден.
+     */
+    fun find(query: String, allowName: Boolean = true): OfflineItem? {
+        val key = normalizeCode(query)
+        if (key.isEmpty()) return null
+        val index = index
+        index.byBarcode[key]?.let { return it }
+        index.byCode[key]?.let { return it }
+        index.byArticle[key]?.let { return it }
+        if (!allowName) return null
+        return items.firstOrNull { normalizeCode(it.name).contains(key) }
+    }
+
+    private val index: SearchIndex by lazy { SearchIndex(items) }
+
+    private class SearchIndex(items: List<OfflineItem>) {
+        val byBarcode = HashMap<String, OfflineItem>(items.size * 2)
+        val byCode = HashMap<String, OfflineItem>(items.size)
+        val byArticle = HashMap<String, OfflineItem>(items.size / 4)
+
+        init {
+            for (item in items) {
+                for (barcode in item.allBarcodes) {
+                    val key = normalizeCode(barcode)
+                    if (key.isNotEmpty()) byBarcode.putIfAbsent(key, item)
+                }
+                val code = normalizeCode(item.code)
+                if (code.isNotEmpty()) byCode.putIfAbsent(code, item)
+                val article = normalizeCode(item.article)
+                if (article.isNotEmpty()) byArticle.putIfAbsent(article, item)
+            }
+        }
+    }
 
     companion object {
-        private const val EPSILON = 1e-9
+        const val SCHEMA = 3
     }
 }
+
+/** Приведение кода к сравнимому виду: без пробелов, регистр не важен. */
+fun normalizeCode(raw: String): String = raw
+    .replace("\u00A0", "")
+    .replace("\u200B", "")
+    .filterNot { it.isWhitespace() }
+    .trim()
+    .lowercase()

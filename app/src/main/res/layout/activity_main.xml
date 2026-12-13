@@ -236,7 +236,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/checkButton"
-            style="?attr/materialButtonTextButtonStyle"
+            style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="36dp"
             android:insetTop="0dp"
@@ -247,7 +247,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/clearButton"
-            style="?attr/materialButtonTextButtonStyle"
+            style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
             android:layout_height="36dp"
             android:insetTop="0dp"

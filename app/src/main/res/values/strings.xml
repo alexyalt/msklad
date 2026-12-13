@@ -111,4 +111,23 @@
     <string name="reset_base">Очистить локальную базу и журнал</string>
     <string name="reset_confirm">Удалить локальную базу и журнал? Неотправленные строки будут потеряны.</string>
     <string name="reset_done">Локальные данные очищены</string>
+    <!-- Настройки, печать и изредка нужные подписи: используются неизменёнными экранами
+         1.7.0 (SettingsActivity, LabelActivity) и разметкой activity_settings.xml. -->
+    <string name="app_version">Версия приложения: %1$s</string>
+    <string name="doc_supply_title">Оприходование</string>
+    <string name="doc_loss_title">Списание</string>
+    <string name="move_number_or_id">Номер или ID перемещения</string>
+    <string name="supply_number_or_id">Номер или ID оприходования</string>
+    <string name="loss_number_or_id">Номер или ID списания</string>
+    <string name="start">Начать</string>
+    <string name="internal_barcodes_only">Только внутренние штрихкоды</string>
+    <string name="print_server_hint">Сервер печати этикеток (необязательно)</string>
+    <string name="print_server_helper">Адрес компьютера в Tailscale/ZeroTier, например 100.64.0.5 или 100.64.0.5:5000. Пусто: кнопка ЭТИК скрыта.</string>
+    <string name="error_print_server">Неверный адрес: ожидается IP или имя, при необходимости с портом</string>
+    <string name="error_unexpected">Неожиданная ошибка: %1$s</string>
+    <string name="offline_empty">Синхронизаций ещё не было. Остатки загружаются при включении «Офлайн» на экране сканирования.</string>
+    <string name="offline_pending_in_snapshot">Не передано в документы: %1$d поз.</string>
+    <string name="last_sync_title">Последняя синхронизация</string>
+    <string name="label_product">%1$s\nКод: %2$s</string>
+    <string name="label_printed">Напечатано: %1$s × %2$d</string>
 </resources>

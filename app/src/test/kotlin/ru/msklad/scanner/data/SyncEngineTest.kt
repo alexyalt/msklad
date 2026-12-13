@@ -82,9 +82,9 @@ class SyncEngineTest {
             batchSize = 50,
         )
 
-        val written = api.patches.single().getAsJsonArray("positions")
-        assertEquals(1, written.size())
-        assertEquals(13.0, written.single().asJsonObject.get("quantity").asDouble, 1e-9)
+        // Два скана одного товара — один запрос: строка адресуется своим id.
+        val written = api.writes.single()
+        assertEquals(13.0, written.get("quantity").asDouble, 1e-9)
     }
 
     @Test
@@ -120,7 +120,7 @@ class SyncEngineTest {
             batchSize = 50,
         )
 
-        assertTrue(api.patches.isEmpty())
+        assertTrue(api.writes.isEmpty())
         assertEquals(13.0, api.total(product1), 1e-9)
         assertEquals(listOf(1L), outcome.confirmed.map { it.seq })
     }
@@ -140,7 +140,7 @@ class SyncEngineTest {
         )
 
         assertEquals(10.0, baselines[product1]!!, 1e-9)
-        assertTrue(api.patches.isEmpty())
+        assertTrue(api.writes.isEmpty())
         assertEquals(listOf(1L), outcome.confirmed.map { it.seq })
     }
 
@@ -168,7 +168,7 @@ class SyncEngineTest {
     fun `сбой одной пачки не мешает остальным товарам`() = runTest {
         // product1 в документе нет — его позиция создаётся заново, сервер её и отвергает.
         api.withPosition(product2, 4.0)
-        api.onPatch = { body ->
+        api.onWrite = { body ->
             if (body.toString().contains(product1)) throw ApiException("Товар удалён из справочника")
         }
 
@@ -191,7 +191,7 @@ class SyncEngineTest {
     @Test
     fun `пропавшая сеть прерывает всю отправку`() = runTest {
         api.withPosition(product1, 10.0)
-        api.onPatch = { throw IOException("нет сети") }
+        api.onWrite = { throw IOException("нет сети") }
 
         val outcome = engine.push(
             entries = listOf(entry(product1, 3.0, seq = 1)),
@@ -207,7 +207,7 @@ class SyncEngineTest {
     @Test
     fun `сервер не подтвердил количество — строка остаётся в журнале`() = runTest {
         api.withPosition(product1, 10.0)
-        api.ignorePatches = true
+        api.ignoreWrites = true
 
         val outcome = engine.push(
             entries = listOf(entry(product1, 3.0, seq = 1)),
@@ -267,7 +267,7 @@ class SyncEngineTest {
             batchSize = 50,
         )
 
-        assertTrue(api.patches.isEmpty())
+        assertTrue(api.writes.isEmpty())
         assertTrue(outcome.confirmed.isEmpty())
         assertTrue(outcome.failed.isEmpty())
     }
@@ -311,7 +311,7 @@ class SyncEngineTest {
         // Пока идёт запись первой пачки, на компьютере добавляют тем же товаром ещё одну строку.
         // Позиции, прочитанные до записи, об этом не знают: по ним «остальные строки» — пусто.
         var added = false
-        api.onPatch = {
+        api.onWrite = {
             if (!added) {
                 added = true
                 api.withPosition(product2, 3.0)

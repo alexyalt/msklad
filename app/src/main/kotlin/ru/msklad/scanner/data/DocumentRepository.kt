@@ -5,6 +5,7 @@ import com.google.gson.JsonObject
 import kotlinx.coroutines.delay
 import ru.msklad.scanner.api.ApiException
 import ru.msklad.scanner.api.MoySkladApi
+import ru.msklad.scanner.api.abortsBatch
 import ru.msklad.scanner.api.apiCall
 import ru.msklad.scanner.api.href
 import ru.msklad.scanner.api.isRateLimited
@@ -32,13 +33,28 @@ data class PushReport(
 data class FailedLine(val entry: JournalEntry, val reason: String)
 
 /**
+ * Итог записи пачки: что сервер не принял.
+ *
+ * [duplicates] — в документе несколько строк товара, и целевое количество меньше того, что уже
+ * лежит в остальных; [failures] — отказ сервера по товару с причиной. В обоих случаях строки
+ * журнала остаются открытыми, остальные товары пачки записываются дальше.
+ */
+data class WriteReport(
+    val duplicates: Set<String> = emptySet(),
+    val failures: Map<String, String> = emptyMap(),
+) {
+    /** Товары, которые сервер не записал. */
+    val rejected: Set<String> get() = duplicates + failures.keys
+}
+
+/**
  * Вся работа с МойСклад: документы, локальная база остатков, пакетная запись позиций
  * и проверка доставки.
  *
- * Пакетная отправка — главное отличие 1.8.0-lite: вместо двух запросов на каждую строку
- * (GET документа + PUT документа) выполняется один GET позиций, затем по одному PATCH на пачку
- * товаров и один контрольный GET. При лимите 2 запроса в секунду это разница между
- * «50 сканов = 100 секунд» и «50 сканов = 3 секунды».
+ * Пакетная отправка: вместо двух запросов на каждую строку (GET документа + PUT документа)
+ * выполняется один GET позиций, затем адресная запись количества по каждой позиции пачки
+ * (`PUT .../positions/{id}`) и один контрольный GET. Пачка экономит чтения и сверку, но не
+ * записи: адресная запись — единственный способ, который API 1.2 вообще принимает.
  */
 class DocumentRepository(private val api: MoySkladApi) {
 
@@ -83,10 +99,19 @@ class DocumentRepository(private val api: MoySkladApi) {
         val id = doc.str("id")
         if (id.isNullOrBlank()) throw ApiException(notFoundMessage(type, ""))
         val name = doc.str("name").orEmpty()
-        val store = storeRef(doc.obj("store"), type, "склад")
-        val target = if (type.hasTarget) storeRef(doc.obj("target"), type, "склад-получатель") else null
+        val store = storeRef(firstRef(doc, SOURCE_FIELDS.getValue(type)), type, "склад")
+        val target = if (type.hasTarget) storeRef(firstRef(doc, TARGET_FIELDS.getValue(type)), type, "склад-получатель") else null
         return DocInfo(type = type, id = id, name = name, store = store, target = target)
     }
+
+    /**
+     * Первое непустое поле из списка. Нужно из-за перемещения: `entity/move` отдаёт склады как
+     * `sourceStore`/`targetStore`, а `store`/`target` в ответе `null`, тогда как у оприходования
+     * и списания склад лежит именно в `store`. Откат на старое имя оставлен на случай, если
+     * сервер начнёт отдавать оба.
+     */
+    private fun firstRef(doc: JsonObject, names: List<String>): JsonObject? =
+        names.firstNotNullOfOrNull { name -> doc.obj(name) }
 
     private suspend fun storeRef(element: JsonObject?, type: DocumentType, field: String): StoreRef {
         val href = element?.href()
@@ -290,26 +315,31 @@ class DocumentRepository(private val api: MoySkladApi) {
     }
 
     /**
-     * Записывает пачку целевых количеств одним PATCH документа.
+     * Записывает пачку целевых количеств: по одному запросу на товар, адресно в его позицию.
      *
-     * В теле только позиции этой пачки: существующая адресуется своим `meta` (он пришёл вместе
-     * с позициями, поэтому тип ссылки заведомо верный), новая — `assortment.meta` товара.
-     * Остальные позиции документа PATCH не трогает: правки из веб-интерфейса и со второго ТСД
-     * не затираются, а размер запроса не растёт вместе с числом позиций в накладной.
+     * Почему не пачкой. PATCH в API 1.2 нет (405/1039), а `PUT` всего документа заменяет набор
+     * позиций целиком и стирает то, что успели добавить из веб-интерфейса или со второго ТСД.
+     * Поэтому существующая позиция обновляется `PUT entity/{type}/{id}/positions/{positionId}`
+     * с телом `{"quantity": N}`, а товар, которого в документе ещё нет, заводится через
+     * `POST entity/{type}/{id}/positions`. Меняется ровно одна строка — чужие правки целы.
      *
      * Количество абсолютное — сервер получает готовое значение, а не приращение, поэтому
-     * повторная отправка той же пачки не меняет результат.
+     * повторная отправка той же пачки не меняет результат: обрыв посреди пачки не удваивает
+     * количество, а досланное после перезапуска перезаписывает то же число.
      *
-     * Несколько строк одного товара. Обновить их одним PATCH нельзя — у каждой свой `meta`,
-     * а запись в одну из них потеряла бы количество второй. Поэтому целевое количество
-     * раскладывается так: в первую строку идёт `цель − то, что лежит в остальных` (они
-     * остаются нетронутыми), и в сумме документ даёт ровно цель. Так срабатывает правка
+     * Цена: запрос на товар, а не на пачку. При лимите МойСклада 2 запроса в секунду пачка из
+     * 25 позиций идёт около 12 секунд, раньше на неё уходил один запрос. Без адресной записи
+     * строки вообще не доезжают до документа, так что выбора нет.
+     *
+     * Несколько строк одного товара. Обновить их пачкой нельзя — у каждой свой `id`. Целевое
+     * количество раскладывается так: в первую строку идёт `цель − то, что лежит в остальных`
+     * (они остаются нетронутыми), и в сумме документ даёт ровно цель. Так срабатывает правка
      * документа с компьютера: добавили туда тот же товар отдельной строкой — приложение
      * допишет своё в первую, а не заведёт третью.
      *
-     * Возвращает товары, которые всё же не отправлены: если после вычета остальных строк
-     * количество не положительное, свести строки может только человек — такая строка
-     * уходит в ошибку с пояснением.
+     * Возвращает товары, которые сервер не записал: `duplicates` — строк несколько и цель
+     * меньше остальных, `failures` — отказ сервера с причиной. Их строки журнала остаются
+     * открытыми, остальные товары пачки пишутся дальше.
      */
     suspend fun putPositions(
         type: DocumentType,
@@ -317,11 +347,11 @@ class DocumentRepository(private val api: MoySkladApi) {
         existing: List<JsonObject>,
         targets: Map<String, Double>,
         metaTypes: Map<String, String>,
-    ): Set<String> = apiCall {
+    ): WriteReport {
         val byHref = existing.groupBy { position -> position.obj("assortment")?.href() ?: "" }
         val duplicates = HashSet<String>()
+        val failures = LinkedHashMap<String, String>()
 
-        val positions = JsonArray()
         for ((href, target) in targets) {
             val rows = byHref[href].orEmpty()
             val quantity = amountFor(rows, target)
@@ -329,22 +359,32 @@ class DocumentRepository(private val api: MoySkladApi) {
                 duplicates.add(href)
                 continue
             }
-            val meta = rows.firstOrNull()?.obj("meta")
-            positions.add(
-                JsonObject().apply {
-                    if (meta != null) add("meta", meta) else add("assortment", assortmentLink(href, metaTypes[href] ?: "product"))
-                    addProperty("quantity", quantity)
+            try {
+                val positionId = rows.firstOrNull()?.str("id")
+                val response = apiCall {
+                    if (positionId != null) {
+                        api.updatePosition(type.apiName, id, positionId, quantityBody(quantity))
+                    } else {
+                        api.addPosition(
+                            type.apiName,
+                            id,
+                            newPositionBody(href, metaTypes[href] ?: "product", quantity),
+                        )
+                    }
                 }
-            )
+                // 200 с errors внутри — не успех: иначе строка уйдёт в «отправлено» и разбирательство
+                // отложится до сверки в конце.
+                errorMessageOf(response)?.let { message -> throw ApiException(message) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Нет связи, лимит частоты, отказ в доступе — это не про товар, продолжать нельзя.
+                if (e.abortsBatch || e.isRateLimited) throw e
+                // Отказ по конкретному товару: остальные товары пачки пишем дальше.
+                failures[href] = reasonOf(e)
+            }
         }
-        if (positions.size() == 0) return@apiCall duplicates
-
-        val body = JsonObject().apply { add("positions", positions) }
-        val response = api.updateDocument(type.apiName, id, body)
-        // 200 с errors внутри — не успех: иначе строки уйдут в «отправлено» и разбирательство
-        // отложится до сверки в конце.
-        errorMessageOf(response)?.let { message -> throw ApiException(message) }
-        duplicates
+        return WriteReport(duplicates, failures)
     }
 
     /** Проверка доставки: читает документ заново и возвращает фактические количества. */
@@ -376,6 +416,21 @@ class DocumentRepository(private val api: MoySkladApi) {
                 }
             )
         }
+
+    /** Тело адресной записи: сервер получает абсолютное количество, а не приращение. */
+    private fun quantityBody(quantity: Double): JsonObject =
+        JsonObject().apply { addProperty("quantity", quantity) }
+
+    /** Тело новой позиции: товар, которого в документе ещё нет, и количество. */
+    private fun newPositionBody(href: String, metaType: String, quantity: Double): JsonObject =
+        JsonObject().apply {
+            add("assortment", assortmentLink(href, metaType))
+            addProperty("quantity", quantity)
+        }
+
+    /** Причина отказа по конкретному товару — так, как её увидит кладовщик в красной строке. */
+    private fun reasonOf(e: Exception): String =
+        (e as? ApiException)?.message ?: e.message ?: e::class.java.simpleName
 
     /** Первое сообщение из `errors` ответа МойСклад, если оно там есть. */
     private fun errorMessageOf(response: JsonObject): String? {
@@ -427,6 +482,21 @@ class DocumentRepository(private val api: MoySkladApi) {
         const val RATE_LIMIT_PAUSE_MS = 1000L
         const val EPSILON = 1e-9
         val BARCODE_FIELDS = listOf("code", "barcode", "value")
+
+        /**
+         * Где в ответе документа лежит склад. У перемещения это `sourceStore`, у оприходования
+         * и списания — `store`; старые имена оставлены запасным вариантом.
+         */
+        val SOURCE_FIELDS = mapOf(
+            DocumentType.MOVE to listOf("sourceStore", "store"),
+            DocumentType.SUPPLY to listOf("store", "sourceStore"),
+            DocumentType.LOSS to listOf("store", "sourceStore"),
+        )
+
+        /** Склад-получатель есть только у перемещения: `targetStore`, в старом виде — `target`. */
+        val TARGET_FIELDS = mapOf(
+            DocumentType.MOVE to listOf("targetStore", "target"),
+        )
 
         /** Поля, по которым ищем товар точным фильтром на экране печати этикеток. */
         val SEARCH_FIELDS = listOf("code", "article", "barcode")

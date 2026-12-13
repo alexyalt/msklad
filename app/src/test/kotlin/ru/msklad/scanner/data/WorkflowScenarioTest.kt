@@ -70,7 +70,7 @@ class WorkflowScenarioTest {
 
         assertTrue(second.confirmed.isNotEmpty())
         assertEquals(12.0, api.total(product1), 1e-9)
-        assertEquals(1, api.patches.size)
+        assertEquals(1, api.writes.size)
     }
 
     @Test

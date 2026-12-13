@@ -12,8 +12,8 @@ import ru.msklad.scanner.api.abortsBatch
  * 2. сложить количества по товарам — один товар из десяти сканов даёт одну позицию;
  * 3. прочитать позиции документа: это и серверное количество, и `meta` для записи; перед каждой
  *    следующей пачкой позиции перечитываются — документ могли изменить на компьютере;
- * 4. посчитать целевое количество по товару как «база + весь журнал» и записать PATCH-ами
- *    по пачкам, пропуская то, что уже лежит в документе;
+ * 4. посчитать целевое количество по товару как «база + весь журнал» и записать адресно
+ *    по каждой позиции пачки, пропуская то, что уже лежит в документе;
  * 5. перечитать документ и сверить: что реально доехало — подтверждаем, остальное оставляем
  *    в журнале с причиной.
  *
@@ -93,7 +93,7 @@ class SyncEngine(private val repository: DocumentRepository) {
 
                 val pending = BatchPlanner.pending(targets, onServer)
                 // Строки для записи: первую пачку пишем по только что прочитанным позициям —
-                // между чтением и PATCH нет ни одного запроса, только расчёт. Перед остальными
+                // между чтением и записью нет ни одного запроса, только расчёт. Перед остальными
                 // перечитываем: пока шла запись, документ могли править на компьютере, и по старому
                 // составу строк вычет «остальных» посчитается неверно, а сумма разъедется.
                 var rows = positions
@@ -102,17 +102,24 @@ class SyncEngine(private val repository: DocumentRepository) {
                     try {
                         if (!firstBatch) rows = repository.positions(type, doc.id)
                         firstBatch = false
-                        val duplicates = repository.withRateLimitRetry {
+                        val report = repository.withRateLimitRetry {
                             repository.putPositions(type, doc.id, rows, batch, metaTypes)
                         }
                         batches++
-                        for (href in duplicates) {
+                        for (href in report.duplicates) {
                             for (entry in byHref[href].orEmpty()) {
                                 failed[entry.seq] = FailedLine(entry, DUPLICATE_MESSAGE)
                             }
                         }
+                        // Отказ сервера по товару: строка остаётся открытой со своей причиной,
+                        // остальные товары пачки уже записаны и пойдут в «подтверждено» сверкой.
+                        for ((href, reason) in report.failures) {
+                            for (entry in byHref[href].orEmpty()) {
+                                failed[entry.seq] = FailedLine(entry, reason)
+                            }
+                        }
                         val sentEntries = batch.keys
-                            .filterNot { it in duplicates }
+                            .filterNot { it in report.rejected }
                             .flatMap { byHref[it].orEmpty() }
                         onSent(sentEntries)
                     } catch (e: CancellationException) {

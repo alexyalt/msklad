@@ -1,6 +1,7 @@
 package ru.msklad.scanner.data
 
 import com.google.gson.JsonObject
+import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -11,8 +12,8 @@ import ru.msklad.scanner.testing.FakeMoySkladApi
 /**
  * Чтение позиций документа и запись количеств.
  *
- * Здесь живёт самый дорогой класс ошибок: PATCH задевает чужую строку или пишет
- * в неё приращение вместо абсолютного числа. Ни то, ни другое не видно в интерфейсе.
+ * Здесь живёт самый дорогой класс ошибок: запись задевает чужую строку или пишет в неё
+ * приращение вместо абсолютного числа. Ни то, ни другое не видно в интерфейсе.
  */
 class DocumentRepositoryTest {
 
@@ -72,10 +73,71 @@ class DocumentRepositoryTest {
         assertEquals(1500, positions.size)
     }
 
+    // ---------------------------------------------------------------- склады
+
+    @Test
+    fun `у перемещения склады читаются из sourceStore и targetStore`() = runTest {
+        // Так entity/move отвечает на живом аккаунте: store и target в ответе null.
+        api.withDocument(
+            document(
+                "move",
+                sourceStore = store("10", "Склад А"),
+                targetStore = store("20", "Склад Б"),
+                store = null,
+                target = null,
+            )
+        )
+
+        val doc = repository.findDocument(DocumentType.MOVE, DOC_ID)
+
+        assertEquals("https://api.moysklad.ru/api/remap/1.2/entity/store/10", doc.store.href)
+        assertEquals("Склад А", doc.store.name)
+        assertEquals("https://api.moysklad.ru/api/remap/1.2/entity/store/20", doc.target!!.href)
+        assertEquals("Склад Б", doc.target.name)
+    }
+
+    @Test
+    fun `старое имя store остаётся запасным вариантом`() = runTest {
+        api.withDocument(
+            document(
+                "move",
+                sourceStore = null,
+                targetStore = null,
+                store = store("10", "Склад А"),
+                target = store("20", "Склад Б"),
+            )
+        )
+
+        val doc = repository.findDocument(DocumentType.MOVE, DOC_ID)
+
+        assertEquals("Склад А", doc.store.name)
+        assertEquals("Склад Б", doc.target!!.name)
+    }
+
+    @Test
+    fun `у оприходования склад по-прежнему в store`() = runTest {
+        api.withDocument(document("enter", store = store("10", "Склад А")))
+
+        val doc = repository.findDocument(DocumentType.SUPPLY, DOC_ID)
+
+        assertEquals("Склад А", doc.store.name)
+        assertEquals(null, doc.target)
+    }
+
+    @Test
+    fun `перемещение без склада-получателя объясняет, чего не хватает`() = runTest {
+        api.withDocument(document("move", sourceStore = store("10", "Склад А")))
+
+        val failure = runCatching { repository.findDocument(DocumentType.MOVE, DOC_ID) }.exceptionOrNull()
+
+        assertTrue(failure is ApiException)
+        assertTrue(failure!!.message!!.contains("склад-получатель"))
+    }
+
     // ----------------------------------------------------------- putPositions
 
     @Test
-    fun `в теле запроса только товары пачки`() = runTest {
+    fun `в запрос попадают только товары пачки`() = runTest {
         api.withPosition("P1", 10.0).withPosition("P2", 4.0).withPosition("P3", 7.0)
         val positions = repository.positions(DocumentType.MOVE, "doc-1")
 
@@ -87,14 +149,16 @@ class DocumentRepositoryTest {
             metaTypes = emptyMap(),
         )
 
-        val body = api.patches.single().getAsJsonArray("positions")
-        assertEquals(1, body.size())
+        assertEquals(1, api.writes.size)
+        assertEquals(4.0, api.total("P2"), 1e-9)
+        assertEquals(7.0, api.total("P3"), 1e-9)
     }
 
     @Test
-    fun `существующая строка адресуется своим meta`() = runTest {
+    fun `существующая строка адресуется своим id, в теле только количество`() = runTest {
         api.withPosition("P1", 10.0)
         val positions = repository.positions(DocumentType.MOVE, "doc-1")
+        val positionId = positions.single().get("id").asString
 
         repository.putPositions(
             type = DocumentType.MOVE,
@@ -104,13 +168,15 @@ class DocumentRepositoryTest {
             metaTypes = emptyMap(),
         )
 
-        val written = api.patches.single().getAsJsonArray("positions").single().asJsonObject
-        assertTrue(written.has("meta"))
+        assertEquals(listOf(positionId), api.writeTargets)
+        val written = api.writes.single()
+        // Массив positions не отправляется: сервер принял бы его за замену набора строк.
+        assertEquals(setOf("quantity"), written.keySet())
         assertEquals(13.0, written.get("quantity").asDouble, 1e-9)
     }
 
     @Test
-    fun `новый товар добавляется ссылкой на товар`() = runTest {
+    fun `новый товар заводится отдельной позицией со ссылкой на товар`() = runTest {
         val positions = repository.positions(DocumentType.MOVE, "doc-1")
 
         repository.putPositions(
@@ -121,8 +187,8 @@ class DocumentRepositoryTest {
             metaTypes = mapOf("P9" to "variant"),
         )
 
-        val written = api.patches.single().getAsJsonArray("positions").single().asJsonObject
-        val link = written.getAsJsonObject("assortment").getAsJsonObject("meta")
+        assertEquals(listOf(FakeMoySkladApi.NEW_POSITION), api.writeTargets)
+        val link = api.writes.single().getAsJsonObject("assortment").getAsJsonObject("meta")
         assertEquals("P9", link.get("href").asString)
         assertEquals("variant", link.get("type").asString)
     }
@@ -139,7 +205,7 @@ class DocumentRepositoryTest {
             targets = mapOf("P1" to 13.0),
             metaTypes = emptyMap(),
         )
-        // Повторный PATCH тем же числом не должен дать 26.
+        // Повтор тем же числом не должен дать 26: значение абсолютное, а не приращение.
         repository.putPositions(
             type = DocumentType.MOVE,
             id = "doc-1",
@@ -155,8 +221,9 @@ class DocumentRepositoryTest {
     fun `дубль строк сводится в первую строку, остальные не трогаются`() = runTest {
         api.withPosition("P1", 10.0).withPosition("P1", 3.0)
         val positions = repository.positions(DocumentType.MOVE, "doc-1")
+        val firstId = positions.first().get("id").asString
 
-        val duplicates = repository.putPositions(
+        val report = repository.putPositions(
             type = DocumentType.MOVE,
             id = "doc-1",
             existing = positions,
@@ -164,8 +231,9 @@ class DocumentRepositoryTest {
             metaTypes = emptyMap(),
         )
 
-        assertTrue(duplicates.isEmpty())
+        assertTrue(report.duplicates.isEmpty())
         // Цель абсолютна, вторая строка остаётся на месте — значит в первую идёт 16 − 3.
+        assertEquals(listOf(firstId), api.writeTargets)
         assertEquals(listOf(13.0, 3.0), api.quantitiesByRow())
         assertEquals(16.0, api.total("P1"), 1e-9)
     }
@@ -175,7 +243,7 @@ class DocumentRepositoryTest {
         api.withPosition("P1", 10.0).withPosition("P1", 3.0).withPosition("P2", 4.0)
         val positions = repository.positions(DocumentType.MOVE, "doc-1")
 
-        val duplicates = repository.putPositions(
+        val report = repository.putPositions(
             type = DocumentType.MOVE,
             id = "doc-1",
             existing = positions,
@@ -183,8 +251,8 @@ class DocumentRepositoryTest {
             metaTypes = emptyMap(),
         )
 
-        assertTrue(duplicates.isEmpty())
-        assertEquals(2, api.patches.single().getAsJsonArray("positions").size())
+        assertTrue(report.duplicates.isEmpty())
+        assertEquals(2, api.writes.size)
         assertEquals(16.0, api.total("P1"), 1e-9)
         assertEquals(5.0, api.total("P2"), 1e-9)
     }
@@ -196,7 +264,7 @@ class DocumentRepositoryTest {
         api.withPosition("P1", 10.0).withPosition("P1", 3.0)
         val positions = repository.positions(DocumentType.MOVE, "doc-1")
 
-        val duplicates = repository.putPositions(
+        val report = repository.putPositions(
             type = DocumentType.MOVE,
             id = "doc-1",
             existing = positions,
@@ -204,8 +272,9 @@ class DocumentRepositoryTest {
             metaTypes = emptyMap(),
         )
 
-        assertEquals(setOf("P1"), duplicates)
-        assertTrue(api.patches.isEmpty())
+        assertEquals(setOf("P1"), report.duplicates)
+        assertTrue(report.failures.isEmpty())
+        assertTrue(api.writes.isEmpty())
         assertEquals(13.0, api.total("P1"), 1e-9)
     }
 
@@ -214,7 +283,7 @@ class DocumentRepositoryTest {
         api.withPosition("P1", 10.0)
         val positions = repository.positions(DocumentType.MOVE, "doc-1")
 
-        repository.putPositions(
+        val report = repository.putPositions(
             type = DocumentType.MOVE,
             id = "doc-1",
             existing = positions,
@@ -222,13 +291,58 @@ class DocumentRepositoryTest {
             metaTypes = emptyMap(),
         )
 
-        assertTrue(api.patches.isEmpty())
+        assertTrue(report.duplicates.isEmpty())
+        assertTrue(report.failures.isEmpty())
+        assertTrue(api.writes.isEmpty())
     }
 
     @Test
-    fun `ошибка внутри ответа 200 превращается в исключение`() = runTest {
+    fun `отказ сервера по товару не мешает остальным товарам пачки`() = runTest {
+        // Новый товар сервер не принимает, соседний по пачке при этом записывается.
+        api.withPosition("P2", 4.0)
+        api.onWrite = { body ->
+            if (body.toString().contains("P9")) throw ApiException("Товар удалён из справочника")
+        }
+        val positions = repository.positions(DocumentType.MOVE, "doc-1")
+
+        val report = repository.putPositions(
+            type = DocumentType.MOVE,
+            id = "doc-1",
+            existing = positions,
+            targets = linkedMapOf("P9" to 2.0, "P2" to 5.0),
+            metaTypes = emptyMap(),
+        )
+
+        assertEquals(setOf("P9"), report.failures.keys)
+        assertTrue(report.failures.getValue("P9").contains("удалён"))
+        assertEquals(setOf("P9"), report.rejected)
+        assertEquals(2, api.writes.size)
+        assertEquals(5.0, api.total("P2"), 1e-9)
+        assertEquals(0, api.rowsOf("P9"))
+    }
+
+    @Test
+    fun `ошибка внутри ответа 200 не превращается в успех`() = runTest {
         api.withPosition("P1", 10.0)
         api.responseErrors = listOf("Недостаточно товара Товар P1")
+        val positions = repository.positions(DocumentType.MOVE, "doc-1")
+
+        val report = repository.putPositions(
+            type = DocumentType.MOVE,
+            id = "doc-1",
+            existing = positions,
+            targets = mapOf("P1" to 13.0),
+            metaTypes = emptyMap(),
+        )
+
+        assertEquals(setOf("P1"), report.failures.keys)
+        assertTrue(report.failures.getValue("P1").contains("Недостаточно товара"))
+    }
+
+    @Test
+    fun `пропавшая сеть прерывает запись, а не выдаёт её за успех`() = runTest {
+        api.withPosition("P1", 10.0)
+        api.onWrite = { throw IOException("нет сети") }
         val positions = repository.positions(DocumentType.MOVE, "doc-1")
 
         val failure = runCatching {
@@ -241,8 +355,8 @@ class DocumentRepositoryTest {
             )
         }.exceptionOrNull()
 
-        assertTrue(failure is ApiException)
-        assertTrue(failure!!.message!!.contains("Недостаточно товара"))
+        assertTrue(failure != null)
+        assertEquals(10.0, api.total("P1"), 1e-9)
     }
 
     // -------------------------------------------------------------- служебное
@@ -260,5 +374,49 @@ class DocumentRepositoryTest {
                 addProperty("type", "product")
             },
         )
+    }
+
+    private fun store(id: String, name: String): JsonObject = JsonObject().apply {
+        add(
+            "meta",
+            JsonObject().apply {
+                addProperty(
+                    "href",
+                    "https://api.moysklad.ru/api/remap/1.2/entity/store/$id",
+                )
+                addProperty("type", "store")
+            },
+        )
+        addProperty("name", name)
+    }
+
+    /** Ответ `entity/{type}/{id}`: null-поля присутствуют, как их отдаёт живой сервер. */
+    private fun document(
+        type: String,
+        sourceStore: JsonObject? = null,
+        targetStore: JsonObject? = null,
+        store: JsonObject? = null,
+        target: JsonObject? = null,
+    ): JsonObject = JsonObject().apply {
+        addProperty("id", DOC_ID)
+        addProperty("name", "Документ 1")
+        add(
+            "meta",
+            JsonObject().apply {
+                addProperty(
+                    "href",
+                    "https://api.moysklad.ru/api/remap/1.2/entity/$type/$DOC_ID",
+                )
+                addProperty("type", type)
+            },
+        )
+        add("store", store)
+        add("target", target)
+        add("sourceStore", sourceStore)
+        add("targetStore", targetStore)
+    }
+
+    private companion object {
+        const val DOC_ID = "0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9"
     }
 }

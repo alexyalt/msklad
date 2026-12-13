@@ -3,7 +3,8 @@ package ru.msklad.scanner.api
 import com.google.gson.JsonObject
 import retrofit2.http.Body
 import retrofit2.http.GET
-import retrofit2.http.PATCH
+import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -46,12 +47,28 @@ interface MoySkladApi {
     ): JsonObject
 
     /**
-     * Частичное обновление документа: PATCH меняет только переданные поля, остальные позиции
-     * и поля документа остаются как были. PUT здесь не годится — он заменяет набор позиций
-     * целиком и стирает всё, что добавили в документ из веб-интерфейса или со второго ТСД.
+     * Запись количества в существующую позицию документа.
+     *
+     * PATCH в API 1.2 нет: любой `PATCH entity/...` отдаёт 405 с кодом 1039, поэтому частичного
+     * обновления не существует. Писать документ целиком нельзя — `PUT entity/{type}/{id}`
+     * заменяет набор позиций и стирает всё, что добавили из веб-интерфейса или со второго ТСД.
+     * Остаётся адресная запись в саму позицию: она меняет только эту строку, а повтор того же
+     * запроса результат не меняет (значение абсолютное, а не приращение).
      */
-    @PATCH("entity/{type}/{id}")
-    suspend fun updateDocument(
+    @PUT("entity/{type}/{id}/positions/{positionId}")
+    suspend fun updatePosition(
+        @Path("type") type: String,
+        @Path("id") id: String,
+        @Path("positionId") positionId: String,
+        @Body body: JsonObject,
+    ): JsonObject
+
+    /**
+     * Новая позиция в уже существующем документе: товара в накладной ещё нет, обновлять нечего.
+     * Тело — `assortment.meta` товара и количество.
+     */
+    @POST("entity/{type}/{id}/positions")
+    suspend fun addPosition(
         @Path("type") type: String,
         @Path("id") id: String,
         @Body body: JsonObject,

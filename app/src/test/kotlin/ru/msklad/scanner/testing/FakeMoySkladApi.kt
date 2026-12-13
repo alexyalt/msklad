@@ -3,7 +3,6 @@ package ru.msklad.scanner.testing
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import ru.msklad.scanner.api.MoySkladApi
-import ru.msklad.scanner.api.href
 import ru.msklad.scanner.api.obj
 import ru.msklad.scanner.api.str
 
@@ -11,36 +10,49 @@ import ru.msklad.scanner.api.str
  * Сервер МойСклад в памяти: одна накладная с позициями.
  *
  * Повторяет то, что для нас важно в настоящем API:
- * - `positions` отдаёт строки постранично и раскрытым `assortment`;
- * - `PATCH` по `meta` позиции меняет количество **этой** строки, а позиция без
- *   `meta` (только `assortment`) добавляется новой строкой;
- * - количество в строке абсолютное: повторный PATCH тем же числом ничего не удваивает.
+ * - `positions` отдаёт строки постранично и раскрытым `assortment`, у каждой строки есть `id`;
+ * - `PUT .../positions/{id}` меняет количество **этой** строки, остальные строки и поля
+ *   документа не трогаются, а повтор тем же числом ничего не удваивает: значение абсолютное;
+ * - `POST .../positions` заводит новую строку по `assortment.meta` товара;
+ * - `PATCH` не поддерживается вовсе — в API 1.2 это `405` с кодом `1039`;
+ * - `PUT` всего документа не реализован: он стирает чужие строки, приложению так нельзя.
  *
- * Остальные методы намеренно падают: если синхронизация начнёт их вызывать,
- * тест должен это заметить, а не тихо пройти.
+ * Остальные методы намеренно падают: если синхронизация начнёт их вызывать, тест должен
+ * это заметить, а не тихо пройти.
  */
 class FakeMoySkladApi : MoySkladApi {
 
     private val rows = mutableListOf<JsonObject>()
     private var sequence = 0
 
-    /** Тела всех PATCH-запросов в порядке отправки — для проверки «что именно записали». */
-    val patches = mutableListOf<JsonObject>()
+    /** Тела всех запросов записи в порядке отправки — для проверки «что именно записали». */
+    val writes = mutableListOf<JsonObject>()
 
-    /** Вызывается перед применением PATCH: тест может подменить ответ сервера. */
-    var onPatch: ((JsonObject) -> Unit)? = null
+    /** Адрес записи по каждому запросу: `id` позиции, а для новой строки — [NEW_POSITION]. */
+    val writeTargets = mutableListOf<String>()
 
-    /** Тело ответа с `errors` — сервер принял запрос (200), но отказал по строкам. */
+    /** Вызывается перед применением записи: тест может подменить ответ сервера. */
+    var onWrite: ((JsonObject) -> Unit)? = null
+
+    /** Тело ответа с `errors` — сервер принял запрос (200), но отказал по строке. */
     var responseErrors: List<String> = emptyList()
 
-    /** Если true — PATCH принимается, но количество в документе не меняется (сбой на стороне сервера). */
-    var ignorePatches: Boolean = false
+    /** Если true — запрос принимается, но количество в документе не меняется (сбой на сервере). */
+    var ignoreWrites: Boolean = false
+
+    /** Документ, который отдаёт `document()`; null — метод в этом тесте не ожидается. */
+    var documentBody: JsonObject? = null
 
     // ------------------------------------------------------------ подготовка
 
     /** Добавляет строку в документ. Повторный вызов с тем же href — это две строки одного товара. */
     fun withPosition(href: String, quantity: Double, metaType: String = "product"): FakeMoySkladApi = apply {
         rows += positionJson(href, quantity, metaType)
+    }
+
+    /** Документ, который вернёт `document()`: так проверяется разбор складов у перемещения. */
+    fun withDocument(body: JsonObject): FakeMoySkladApi = apply {
+        documentBody = body.deepCopy()
     }
 
     // ------------------------------------------------------------ наблюдение
@@ -77,40 +89,37 @@ class FakeMoySkladApi : MoySkladApi {
         )
     }
 
-    override suspend fun updateDocument(type: String, id: String, body: JsonObject): JsonObject {
-        patches += body.deepCopy()
-        onPatch?.invoke(body)
-
-        if (!ignorePatches) {
-            val positions = body.getAsJsonArray("positions")
-            for (element in positions) {
-                val position = element.asJsonObject
-                val quantity = position.get("quantity").asDouble
-                val positionHref = position.href()
-                if (positionHref != null) {
-                    rows.firstOrNull { it.href() == positionHref }
-                        ?.addProperty("quantity", quantity)
-                } else {
-                    val link = position.obj("assortment")?.obj("meta")
-                        ?: error("новая позиция без assortment.meta")
-                    rows += positionJson(link.str("href")!!, quantity, link.str("type") ?: "product")
-                }
-            }
+    override suspend fun updatePosition(
+        type: String,
+        id: String,
+        positionId: String,
+        body: JsonObject,
+    ): JsonObject {
+        record(body, positionId)
+        if (!ignoreWrites) {
+            val row = rows.firstOrNull { it.str("id") == positionId }
+                ?: throw IllegalStateException("в документе нет позиции $positionId")
+            row.addProperty("quantity", body.get("quantity").asDouble)
         }
-
-        return JsonObject().apply {
-            if (responseErrors.isNotEmpty()) {
-                add(
-                    "errors",
-                    JsonArray().apply {
-                        responseErrors.forEach { message ->
-                            add(JsonObject().apply { addProperty("error", message) })
-                        }
-                    },
-                )
-            }
-        }
+        return errorResponse()
     }
+
+    override suspend fun addPosition(type: String, id: String, body: JsonObject): JsonObject {
+        record(body, NEW_POSITION)
+        if (!ignoreWrites) {
+            val link = body.obj("assortment")?.obj("meta")
+                ?: error("новая позиция без assortment.meta")
+            rows += positionJson(
+                href = link.str("href")!!,
+                quantity = body.get("quantity").asDouble,
+                metaType = link.str("type") ?: "product",
+            )
+        }
+        return errorResponse()
+    }
+
+    override suspend fun document(type: String, id: String, expand: String?): JsonObject =
+        documentBody ?: notStubbed("document")
 
     // Всё остальное синхронизация вызывать не должна.
     override suspend fun assortment(filter: String, limit: Int): JsonObject = notStubbed("assortment")
@@ -121,8 +130,6 @@ class FakeMoySkladApi : MoySkladApi {
         expand: String?,
         limit: Int,
     ): JsonObject = notStubbed("documents")
-
-    override suspend fun document(type: String, id: String, expand: String?): JsonObject = notStubbed("document")
 
     override suspend fun uoms(limit: Int): JsonObject = notStubbed("uoms")
 
@@ -135,7 +142,26 @@ class FakeMoySkladApi : MoySkladApi {
         limit: Int,
     ): JsonObject = notStubbed("stock")
 
-    // -------------------------------------------------------------- служебное
+    // ------------------------------------------------------------ служебное
+
+    private fun record(body: JsonObject, target: String) {
+        writes += body.deepCopy()
+        writeTargets += target
+        onWrite?.invoke(body)
+    }
+
+    private fun errorResponse(): JsonObject = JsonObject().apply {
+        if (responseErrors.isNotEmpty()) {
+            add(
+                "errors",
+                JsonArray().apply {
+                    responseErrors.forEach { message ->
+                        add(JsonObject().apply { addProperty("error", message) })
+                    }
+                },
+            )
+        }
+    }
 
     private fun assortmentHref(position: JsonObject): String? =
         position.obj("assortment")?.obj("meta")?.str("href")
@@ -143,6 +169,7 @@ class FakeMoySkladApi : MoySkladApi {
     private fun positionJson(href: String, quantity: Double, metaType: String): JsonObject {
         val id = "pos${++sequence}"
         return JsonObject().apply {
+            addProperty("id", id)
             add(
                 "meta",
                 JsonObject().apply {
@@ -170,7 +197,10 @@ class FakeMoySkladApi : MoySkladApi {
     private fun notStubbed(method: String): Nothing =
         throw IllegalStateException("FakeMoySkladApi.$method не ожидался в этом тесте")
 
-    private companion object {
-        const val DOC_URL = "https://api.moysklad.ru/api/remap/1.2/entity/move/doc-1"
+    companion object {
+        /** Адрес записи для новой строки: у неё ещё нет `id`. */
+        const val NEW_POSITION = "new"
+
+        private const val DOC_URL = "https://api.moysklad.ru/api/remap/1.2/entity/move/doc-1"
     }
 }

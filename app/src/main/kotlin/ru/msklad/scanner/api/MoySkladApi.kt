@@ -3,7 +3,7 @@ package ru.msklad.scanner.api
 import com.google.gson.JsonObject
 import retrofit2.http.Body
 import retrofit2.http.GET
-import retrofit2.http.PUT
+import retrofit2.http.PATCH
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -45,7 +45,12 @@ interface MoySkladApi {
         @Query("expand") expand: String? = "assortment",
     ): JsonObject
 
-    @PUT("entity/{type}/{id}")
+    /**
+     * Частичное обновление документа: PATCH меняет только переданные поля, остальные позиции
+     * и поля документа остаются как были. PUT здесь не годится — он заменяет набор позиций
+     * целиком и стирает всё, что добавили в документ из веб-интерфейса или со второго ТСД.
+     */
+    @PATCH("entity/{type}/{id}")
     suspend fun updateDocument(
         @Path("type") type: String,
         @Path("id") id: String,

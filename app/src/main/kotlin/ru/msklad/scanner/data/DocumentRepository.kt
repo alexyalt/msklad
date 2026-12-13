@@ -300,8 +300,16 @@ class DocumentRepository(private val api: MoySkladApi) {
      * Количество абсолютное — сервер получает готовое значение, а не приращение, поэтому
      * повторная отправка той же пачки не меняет результат.
      *
-     * Возвращает товары, которые не отправлены из-за дублей в документе: две позиции с одним
-     * товаром обновить предсказуемо нельзя, такие строки уходят в ошибку с пояснением.
+     * Несколько строк одного товара. Обновить их одним PATCH нельзя — у каждой свой `meta`,
+     * а запись в одну из них потеряла бы количество второй. Поэтому целевое количество
+     * раскладывается так: в первую строку идёт `цель − то, что лежит в остальных` (они
+     * остаются нетронутыми), и в сумме документ даёт ровно цель. Так срабатывает правка
+     * документа с компьютера: добавили туда тот же товар отдельной строкой — приложение
+     * допишет своё в первую, а не заведёт третью.
+     *
+     * Возвращает товары, которые всё же не отправлены: если после вычета остальных строк
+     * количество не положительное, свести строки может только человек — такая строка
+     * уходит в ошибку с пояснением.
      */
     suspend fun putPositions(
         type: DocumentType,
@@ -314,9 +322,10 @@ class DocumentRepository(private val api: MoySkladApi) {
         val duplicates = HashSet<String>()
 
         val positions = JsonArray()
-        for ((href, quantity) in targets) {
+        for ((href, target) in targets) {
             val rows = byHref[href].orEmpty()
-            if (rows.size > 1) {
+            val quantity = amountFor(rows, target)
+            if (quantity <= 0.0) {
                 duplicates.add(href)
                 continue
             }
@@ -341,6 +350,19 @@ class DocumentRepository(private val api: MoySkladApi) {
     /** Проверка доставки: читает документ заново и возвращает фактические количества. */
     suspend fun deliveredQuantities(type: DocumentType, id: String): Map<String, Double> =
         quantities(positions(type, id))
+
+    /**
+     * Сколько записать в первую строку товара, чтобы в документе в сумме получилось [target].
+     *
+     * Одна строка — это и есть целевое количество. Несколько — остальные останутся как есть,
+     * поэтому из цели вычитается всё, что лежит в них, начиная со второй строки.
+     */
+    private fun amountFor(rows: List<JsonObject>, target: Double): Double {
+        if (rows.size <= 1) return target
+        return target - rows.drop(1).sumOf { position ->
+            position.get("quantity")?.asDouble ?: 0.0
+        }
+    }
 
     /** Meta-ссылка на новый товар для позиции документа. */
     private fun assortmentLink(href: String, metaType: String): JsonObject =

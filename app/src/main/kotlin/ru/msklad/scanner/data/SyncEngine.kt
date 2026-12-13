@@ -10,7 +10,8 @@ import ru.msklad.scanner.api.abortsBatch
  * Порядок работы для каждого типа документа:
  * 1. взять открытые строки журнала (в очереди, отправленные ранее и с ошибкой);
  * 2. сложить количества по товарам — один товар из десяти сканов даёт одну позицию;
- * 3. прочитать позиции документа один раз: это и серверное количество, и `meta` для записи;
+ * 3. прочитать позиции документа: это и серверное количество, и `meta` для записи; перед каждой
+ *    следующей пачкой позиции перечитываются — документ могли изменить на компьютере;
  * 4. посчитать целевое количество по товару как «база + весь журнал» и записать PATCH-ами
  *    по пачкам, пропуская то, что уже лежит в документе;
  * 5. перечитать документ и сверить: что реально доехало — подтверждаем, остальное оставляем
@@ -91,10 +92,18 @@ class SyncEngine(private val repository: DocumentRepository) {
                 }
 
                 val pending = BatchPlanner.pending(targets, onServer)
+                // Строки для записи: первую пачку пишем по только что прочитанным позициям —
+                // между чтением и PATCH нет ни одного запроса, только расчёт. Перед остальными
+                // перечитываем: пока шла запись, документ могли править на компьютере, и по старому
+                // составу строк вычет «остальных» посчитается неверно, а сумма разъедется.
+                var rows = positions
+                var firstBatch = true
                 for (batch in BatchPlanner.chunks(pending, batchSize)) {
                     try {
+                        if (!firstBatch) rows = repository.positions(type, doc.id)
+                        firstBatch = false
                         val duplicates = repository.withRateLimitRetry {
-                            repository.putPositions(type, doc.id, positions, batch, metaTypes)
+                            repository.putPositions(type, doc.id, rows, batch, metaTypes)
                         }
                         batches++
                         for (href in duplicates) {
@@ -216,7 +225,7 @@ class SyncEngine(private val repository: DocumentRepository) {
 
     private companion object {
         const val PAUSE_BETWEEN_BATCHES_MS = 120L
-        const val DUPLICATE_MESSAGE = "В документе две позиции с одним товаром — сведите их вручную"
+        const val DUPLICATE_MESSAGE = "В документе несколько строк товара, целевое количество меньше остальных — сведите строки вручную"
         val SYNC_ORDER = listOf(DocumentType.SUPPLY, DocumentType.LOSS, DocumentType.MOVE)
     }
 }

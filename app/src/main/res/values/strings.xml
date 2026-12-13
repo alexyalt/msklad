@@ -17,7 +17,8 @@
     <!-- Главный экран -->
     <string name="main_title">Офлайн-сканер</string>
     <string name="main_subtitle_empty">База не загружена</string>
-    <string name="main_subtitle">%1$s → %2$s · %3$d товаров</string>
+    <string name="main_subtitle_count">· %1$d товаров</string>
+    <string name="store_arrow">→</string>
     <string name="code_hint">Код, штрихкод или название</string>
     <string name="quantity_hint">Кол-во</string>
     <string name="submit_button">ВВОД</string>
@@ -49,7 +50,10 @@
     <string name="result_idle_detail">В базе %1$d товаров с положительным остатком.</string>
     <string name="added_title">%1$s — %2$s</string>
     <string name="added_detail">%1$s · остаток %2$s → %3$s</string>
-    <string name="added_negative">Внимание: остаток уйдёт в минус (%1$s)</string>
+    <string name="store_items_title">Позиции: %1$s</string>
+    <string name="store_search_hint">Поиск: код или часть названия</string>
+    <string name="store_empty">На этом складе нет позиций с остатком</string>
+    <string name="store_nothing_found">Ничего не найдено</string>
     <string name="removed_title">Удалено из журнала: %1$s</string>
     <string name="removed_detail">%1$s вернулось в локальный остаток</string>
     <string name="journal_cleared">Журнал очищен</string>
@@ -59,6 +63,7 @@
     <string name="error_code_empty">Введите код товара</string>
     <string name="error_not_found">Товар «%1$s» не найден в локальной базе</string>
     <string name="error_quantity">Количество должно быть больше нуля</string>
+    <string name="error_oversell">На складе-источнике только %1$s — запрошено %2$s</string>
     <string name="error_line_sent">Строка уже отправлена — сначала проверьте доставку</string>
     <string name="error_no_credentials">Укажите логин и пароль в настройках</string>
     <string name="error_document_missing">Укажите документ «%1$s» в настройках</string>

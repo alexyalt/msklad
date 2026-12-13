@@ -4,11 +4,14 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -34,10 +37,14 @@ import ru.msklad.scanner.R
 import ru.msklad.scanner.data.DocumentType
 import ru.msklad.scanner.data.JournalEntry
 import ru.msklad.scanner.data.LineState
+import ru.msklad.scanner.data.OfflineItem
 import ru.msklad.scanner.data.OfflineSnapshot
+import ru.msklad.scanner.data.StorePicker
 import ru.msklad.scanner.data.withUom
 import ru.msklad.scanner.databinding.ActivityMainBinding
+import ru.msklad.scanner.databinding.DialogStoreItemsBinding
 import ru.msklad.scanner.databinding.ItemJournalBinding
+import ru.msklad.scanner.databinding.ItemStoreRowBinding
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -60,6 +67,7 @@ class MainActivity : AppCompatActivity() {
 
     private var cameraProvider: ProcessCameraProvider? = null
     private var cameraActive = false
+    private var scannerWasOn = true
     private var snapshot: OfflineSnapshot = OfflineSnapshot()
     private var docs: Map<DocumentType, ru.msklad.scanner.data.DocInfo> = emptyMap()
 
@@ -96,6 +104,8 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
         binding.scannerToggle.setOnClickListener { toggleScanner() }
+        binding.sourceStoreText.setOnClickListener { showStoreItems(onTarget = false) }
+        binding.targetStoreText.setOnClickListener { showStoreItems(onTarget = true) }
         binding.submitButton.setOnClickListener { submitManual() }
         binding.loadBaseButton.setOnClickListener { viewModel.loadBase() }
         binding.sendButton.setOnClickListener { viewModel.sync() }
@@ -143,6 +153,7 @@ class MainActivity : AppCompatActivity() {
                     viewModel.docs.collect {
                         docs = it
                         renderSubtitle()
+                        renderDocButtons()
                     }
                 }
                 launch {
@@ -163,6 +174,7 @@ class MainActivity : AppCompatActivity() {
         // Настройки могли измениться на другом экране: креды, документы, размер пачки.
         viewModel.reload()
         renderSubtitle()
+        renderDocButtons()
         updateCamera()
     }
 
@@ -199,8 +211,12 @@ class MainActivity : AppCompatActivity() {
         if (!scannerOn) {
             cameraProvider?.unbindAll()
             cameraActive = false
+            // Переключились в ручной ввод — сразу показываем клавиатуру, как при вводе количества.
+            if (scannerWasOn) focusManualInput()
+            scannerWasOn = false
             return
         }
+        scannerWasOn = true
         if (!hasCameraPermission()) {
             cameraPermission.launch(Manifest.permission.CAMERA)
             return
@@ -274,6 +290,80 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * Окно «позиции склада»: список того, что лежит на складе, с поиском по коду и названию.
+     *
+     * Нужно, когда код товара неизвестен: нашли глазами, нажали — код ушёл в поле ручного ввода,
+     * осталось набрать количество.
+     */
+    private fun showStoreItems(onTarget: Boolean) {
+        if (!snapshot.hasBase) return
+        val all = viewModel.storeItems(onTarget)
+        val storeName = if (onTarget) snapshot.targetName else snapshot.sourceName
+
+        if (all.isEmpty()) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.store_items_title, storeName))
+                .setMessage(R.string.store_empty)
+                .setPositiveButton(R.string.close, null)
+                .show()
+            return
+        }
+
+        val dialogBinding = DialogStoreItemsBinding.inflate(layoutInflater)
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(getString(R.string.store_items_title, storeName))
+            .setView(dialogBinding.root)
+            .setNegativeButton(R.string.close, null)
+            .create()
+
+        // Список не выше половины экрана: поле поиска должно оставаться на виду.
+        val maxHeight = (resources.displayMetrics.heightPixels * 0.45).toInt()
+        dialogBinding.storeItemList.layoutParams =
+            dialogBinding.storeItemList.layoutParams.apply { height = minOf(height, maxHeight) }
+
+        val adapter = StoreItemAdapter(onTarget) { item ->
+            dialog.dismiss()
+            pickCode(item)
+        }
+        dialogBinding.storeItemList.layoutManager = LinearLayoutManager(this)
+        dialogBinding.storeItemList.adapter = adapter
+        adapter.submit(all)
+
+        dialogBinding.storeSearchEdit.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                val found = StorePicker.filter(all, s?.toString().orEmpty())
+                adapter.submit(found)
+                dialogBinding.storeEmptyHint.visibility = if (found.isEmpty()) View.VISIBLE else View.GONE
+                dialogBinding.storeItemList.visibility = if (found.isEmpty()) View.GONE else View.VISIBLE
+            }
+        })
+        dialog.show()
+    }
+
+    /** Выбранная позиция: код в поле ввода, курсор сразу в количество. */
+    private fun pickCode(item: OfflineItem) {
+        binding.codeEdit.setText(item.code.ifBlank { item.name })
+        binding.quantityEdit.setText("")
+        binding.quantityEdit.requestFocus()
+        showKeyboard(binding.quantityEdit)
+    }
+
+    /** Режим ручного ввода: фокус в код и цифровая клавиатура, как при вводе количества. */
+    private fun focusManualInput() {
+        binding.codeEdit.requestFocus()
+        showKeyboard(binding.codeEdit)
+    }
+
+    private fun showKeyboard(target: View) {
+        target.post {
+            val imm = getSystemService(InputMethodManager::class.java) ?: return@post
+            imm.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
     /** Очистка журнала необратима: строки ещё не уехали на сервер, восстановить их неоткуда. */
     private fun confirmClear() {
         if (snapshot.entries.isEmpty()) return
@@ -315,18 +405,35 @@ class MainActivity : AppCompatActivity() {
         binding.clearButton.isEnabled = entries.isNotEmpty()
     }
 
+    /**
+     * Склады в шапке — две отдельные нажимаемые подписи: по нажатию открывается список позиций
+     * этого склада. Пока базы нет, показывать нечего, поэтому остаётся «База не загружена».
+     */
     private fun renderSubtitle() {
-        binding.subtitleText.text = if (snapshot.hasBase) {
-            getString(
-                R.string.main_subtitle,
-                snapshot.sourceName,
-                snapshot.targetName,
-                snapshot.items.size,
-            )
-        } else {
-            getString(R.string.main_subtitle_empty)
+        val hasBase = snapshot.hasBase
+        binding.sourceStoreText.text =
+            if (hasBase) snapshot.sourceName else getString(R.string.main_subtitle_empty)
+        binding.storeArrow.visibility = if (hasBase) View.VISIBLE else View.GONE
+        binding.targetStoreText.visibility = if (hasBase) View.VISIBLE else View.GONE
+        binding.storeCountText.visibility = if (hasBase) View.VISIBLE else View.GONE
+        if (hasBase) {
+            binding.targetStoreText.text = snapshot.targetName
+            binding.storeCountText.text = getString(R.string.main_subtitle_count, snapshot.items.size)
         }
+        binding.sourceStoreText.isClickable = hasBase
+        binding.targetStoreText.isClickable = hasBase
         binding.loadBaseButton.isEnabled = true
+    }
+
+    /**
+     * Оприходование и списание показываем, только если имена их документов загрузились:
+     * кнопка без документа — это заведомый отказ сервера при отправке.
+     */
+    private fun renderDocButtons() {
+        val allowed = viewModel.selectableTypes()
+        binding.docSupply.visibility = if (DocumentType.SUPPLY in allowed) View.VISIBLE else View.GONE
+        binding.docLoss.visibility = if (DocumentType.LOSS in allowed) View.VISIBLE else View.GONE
+        if (viewModel.docType.value !in allowed) viewModel.setDocType(DocumentType.MOVE)
     }
 
     private fun renderStatus(text: String) {
@@ -374,6 +481,36 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ------------------------------------------------------------ журнал
+
+    /** Список позиций склада в окне выбора: название, код и остаток на этом складе. */
+    private class StoreItemAdapter(
+        private val onTarget: Boolean,
+        private val onClick: (OfflineItem) -> Unit,
+    ) : RecyclerView.Adapter<StoreItemAdapter.Holder>() {
+
+        private var rows: List<OfflineItem> = emptyList()
+
+        fun submit(list: List<OfflineItem>) {
+            rows = list
+            notifyDataSetChanged()
+        }
+
+        class Holder(val binding: ItemStoreRowBinding) : RecyclerView.ViewHolder(binding.root)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder =
+            Holder(ItemStoreRowBinding.inflate(LayoutInflater.from(parent.context), parent, false))
+
+        override fun getItemCount(): Int = rows.size
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            val item = rows[position]
+            val b = holder.binding
+            b.rowName.text = item.name
+            b.rowMeta.text = item.code.ifBlank { "—" }
+            b.rowQty.text = withUom(StorePicker.quantity(item, onTarget), item.uom)
+            b.root.setOnClickListener { onClick(item) }
+        }
+    }
 
     private class JournalAdapter(
         private val context: android.content.Context,

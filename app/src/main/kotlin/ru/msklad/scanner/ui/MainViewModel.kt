@@ -113,6 +113,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun documentName(type: DocumentType): String =
         _docs.value[type]?.name?.takeIf { it.isNotBlank() } ?: settings.documentNumber(type)
 
+    /**
+     * Какие документы вообще можно выбирать на главном экране.
+     *
+     * Перемещение есть всегда, а оприходование и списание — только если имя документа
+     * загрузилось: сканировать в документ, которого приложение не нашло, бессмысленно,
+     * строка уйдёт в отказ при первой же отправке. Кнопки ненайденных документов экран скрывает.
+     */
+    fun selectableTypes(): Set<DocumentType> {
+        val result = mutableSetOf(DocumentType.MOVE)
+        for (type in listOf(DocumentType.SUPPLY, DocumentType.LOSS)) {
+            if (!_docs.value[type]?.name.isNullOrBlank()) result.add(type)
+        }
+        return result
+    }
+
+    /** Позиции склада для окна выбора товара: источник или получатель. */
+    fun storeItems(onTarget: Boolean): List<OfflineItem> = StorePicker.items(_snapshot.value, onTarget)
+
     // ------------------------------------------------------------ ввод кодов
 
     /**
@@ -158,8 +176,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         val type = _docType.value
         val snapshot = _snapshot.value
-        val sourceAfter = snapshot.liveSourceQty(product.href) +
-            if (type == DocumentType.SUPPLY) quantity else -quantity
+        // Со склада-источника нельзя увести больше, чем там есть. Проверка локальная и до журнала:
+        // иначе десяток сканов по штуке при остатке пять уезжает в МойСклад и падает отказом по строке.
+        if (type != DocumentType.SUPPLY && StockGuard.exceeds(snapshot, product.href, quantity)) {
+            fail(
+                app.getString(
+                    R.string.error_oversell,
+                    withUom(StockGuard.available(snapshot, product.href), product.uom),
+                    withUom(quantity, product.uom),
+                )
+            )
+            return false
+        }
         val entry = JournalEntry(
             seq = snapshot.nextSeq,
             code = if (manual && code.isNotBlank()) code else product.code.ifBlank { code },
@@ -174,7 +202,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val updated = snapshot.addEntry(entry)
         save(updated)
 
-        val negative = (type == DocumentType.MOVE || type == DocumentType.LOSS) && sourceAfter < -EPSILON
         _result.value = ResultView(
             title = app.getString(R.string.added_title, product.name, withUom(quantity, product.uom)),
             detail = app.getString(
@@ -183,8 +210,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 formatQuantity(snapshot.liveSourceQty(product.href)),
                 formatQuantity(snapshot.liveTargetQty(product.href)),
             ),
-            extra = if (negative) app.getString(R.string.added_negative, formatQuantity(sourceAfter)) else "",
-            highlight = if (negative) Highlight.WARNING else Highlight.SUCCESS,
+            highlight = Highlight.SUCCESS,
         )
         _sounds.trySend(Sound.SUCCESS)
         _clearInput.trySend(Unit)
@@ -202,6 +228,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (quantity <= 0.0 + EPSILON) {
             remove(seq)
             return
+        }
+        if (delta > 0 && entry.docType != DocumentType.SUPPLY) {
+            // Плюс в журнале упирается в тот же остаток источника, что и ввод: строке возвращается
+            // только её собственное количество, остальное уже занято другими строками журнала.
+            val limit = StockGuard.limit(snapshot, entry.productHref, entry.quantity)
+            if (quantity > limit + EPSILON) {
+                fail(
+                    getApplication<Application>().getString(
+                        R.string.error_oversell,
+                        withUom(limit, entry.uom),
+                        withUom(quantity, entry.uom),
+                    )
+                )
+                return
+            }
         }
         save(snapshot.replaceEntry(entry.copy(quantity = quantity, state = LineState.QUEUED, error = "")))
         refreshResult()

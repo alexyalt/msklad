@@ -42,7 +42,7 @@ class SettingsActivity : AppCompatActivity() {
                 launch { viewModel.state.collect { render(it) } }
                 launch {
                     viewModel.started.collect { move ->
-                        startActivity(MainActivity.intent(this@SettingsActivity, move))
+                        startActivity(MainActivity.intent(this@SettingsActivity))
                     }
                 }
             }
@@ -94,8 +94,6 @@ class SettingsActivity : AppCompatActivity() {
             supplyInput = supply,
             lossInput = loss,
             internalBarcodesOnly = binding.internalBarcodeSwitch.isChecked,
-            // Офлайн-режим переключается только на экране сканирования — сохраняем текущее значение.
-            offlineMode = SettingsStore(this).load().offlineMode,
         )
     }
 }

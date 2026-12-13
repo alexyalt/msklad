@@ -364,6 +364,17 @@ class MainActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------ журнал
 
+    companion object {
+        /**
+         * Документы берутся из кэша OfflineStore: экран не зависит от переданного Intent
+         * и переживает смерть процесса.
+         */
+        fun intent(context: android.content.Context): Intent =
+            Intent(context, MainActivity::class.java)
+    }
+
+    // ------------------------------------------------------------ журнал
+
     private class JournalAdapter(
         private val context: android.content.Context,
         private val onMinus: (Long) -> Unit,

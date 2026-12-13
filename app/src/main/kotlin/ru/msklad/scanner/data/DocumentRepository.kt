@@ -236,6 +236,35 @@ class DocumentRepository(private val api: MoySkladApi) {
     // ---------------------------------------------------------------- позиции
 
     /** Все позиции документа постранично, с раскрытым товаром. */
+    // ---------------------------------------------------------------- печать этикеток
+
+    /**
+     * Поиск товара по точному коду, артикулу или штрихкоду — для экрана печати этикеток.
+     * Параметр `search` не используем: он отдаёт частичные совпадения и легко находит чужой товар.
+     */
+    suspend fun lookupProduct(code: String): ProductInfo = apiCall {
+        val trimmed = code.trim()
+        val product = findProduct(trimmed)
+        ProductInfo(
+            name = product.str("name").orEmpty(),
+            code = product.str("code").orEmpty(),
+            uom = uomName(product.obj("uom")),
+        )
+    }
+
+    private suspend fun findProduct(code: String): JsonObject {
+        for (field in SEARCH_FIELDS) {
+            val row = try {
+                api.assortment(filter = "$field=$code").rows().firstOrNull()
+            } catch (e: retrofit2.HttpException) {
+                // 400 — поле не поддерживает такой фильтр; пробуем следующее.
+                if (e.code() == 400) null else throw e
+            }
+            if (row != null) return row
+        }
+        throw ApiException("Товар с кодом или штрихкодом «$code» не найден")
+    }
+
     suspend fun positions(type: DocumentType, id: String): List<JsonObject> = apiCall {
         val result = mutableListOf<JsonObject>()
         var offset = 0
@@ -365,5 +394,8 @@ class DocumentRepository(private val api: MoySkladApi) {
         const val RATE_LIMIT_PAUSE_MS = 1000L
         const val EPSILON = 1e-9
         val BARCODE_FIELDS = listOf("code", "barcode", "value")
+
+        /** Поля, по которым ищем товар точным фильтром на экране печати этикеток. */
+        val SEARCH_FIELDS = listOf("code", "article", "barcode")
     }
 }

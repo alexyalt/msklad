@@ -94,7 +94,7 @@ class LabelViewModel(app: Application) : AndroidViewModel(app) {
 
         resetJob?.cancel()
         _print.value = PrintState.Sending
-        _highlight.value = Highlight.SENDING
+        _highlight.value = Highlight.WARNING
         viewModelScope.launch {
             try {
                 val result = client.print(address, trimmed, count)

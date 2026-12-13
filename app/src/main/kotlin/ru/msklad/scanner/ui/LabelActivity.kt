@@ -97,7 +97,7 @@ class LabelActivity : AppCompatActivity() {
     private fun applyHighlight(highlight: Highlight) {
         val color = when (highlight) {
             Highlight.NONE -> R.color.bg_idle
-            Highlight.SENDING -> R.color.bg_sending
+            Highlight.WARNING -> R.color.bg_sending
             Highlight.SUCCESS -> R.color.bg_success
             Highlight.ERROR -> R.color.bg_error
         }

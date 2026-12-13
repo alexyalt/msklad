@@ -206,7 +206,18 @@ data class OfflineSnapshot(
         return items.firstOrNull { normalizeCode(it.name).contains(key) }
     }
 
-    private val index: SearchIndex by lazy { SearchIndex(items) }
+    /**
+     * Индекс поиска строится один раз на снимок.
+     *
+     * Поле обязано быть transient: Gson пишет в файл все поля объекта, и делегат `by lazy`
+     * уезжал туда как `index$delegate`. После этого снимок не читался обратно ни разу —
+     * `fromJson` падал на разборе делегата, ошибка глушилась, и база возвращалась пустой.
+     */
+    @Transient
+    private var cachedIndex: SearchIndex? = null
+
+    private val index: SearchIndex
+        get() = cachedIndex ?: SearchIndex(items).also { cachedIndex = it }
 
     private class SearchIndex(items: List<OfflineItem>) {
         val byBarcode = HashMap<String, OfflineItem>(items.size * 2)

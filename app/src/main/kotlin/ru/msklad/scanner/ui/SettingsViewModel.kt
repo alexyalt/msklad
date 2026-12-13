@@ -14,7 +14,7 @@ import ru.msklad.scanner.api.ApiFactory
 import ru.msklad.scanner.data.DocInfo
 import ru.msklad.scanner.data.DocumentRepository
 import ru.msklad.scanner.data.DocumentType
-import ru.msklad.scanner.data.OfflineStore
+import ru.msklad.scanner.data.offlineStore
 import ru.msklad.scanner.data.Settings
 import ru.msklad.scanner.data.SettingsStore
 import java.text.SimpleDateFormat
@@ -28,7 +28,7 @@ data class SettingsState(
 
 class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SettingsStore(app)
-    private val offlineStore = OfflineStore(app)
+    private val base = offlineStore(app)
 
     private val _state = MutableStateFlow(SettingsState())
     val state: StateFlow<SettingsState> = _state
@@ -44,13 +44,13 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun savedSummary(): List<String> {
         val app = getApplication<Application>()
-        val at = offlineStore.lastSyncAt()
-        val lines = offlineStore.lastSyncLines().toMutableList()
+        val at = base.lastSyncAt()
+        val lines = base.lastSyncLines().toMutableList()
         if (at > 0) {
             val time = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(at))
             lines.add(0, app.getString(R.string.last_sync_at, time))
         }
-        val pending = offlineStore.load().openEntries.size
+        val pending = base.load().openEntries.size
         if (pending > 0) lines.add(app.getString(R.string.offline_pending_in_snapshot, pending))
         return lines
     }
@@ -65,7 +65,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                 val move = repository.findDocument(DocumentType.MOVE, settings.moveInput)
                 // Кэшируем резолвнутые документы, чтобы экран сканирования не ходил в сеть
                 // за оприходованием и списанием.
-                offlineStore.saveDocs(listOf(move) + resolveExtra(repository, settings))
+                base.saveDocs(listOf(move) + resolveExtra(repository, settings))
                 _state.value = _state.value.copy(loading = false)
                 _started.send(move)
             } catch (e: ApiException) {

@@ -10,14 +10,23 @@ import ru.msklad.scanner.api.abortsBatch
  * Порядок работы для каждого типа документа:
  * 1. взять открытые строки журнала (в очереди, отправленные ранее и с ошибкой);
  * 2. сложить количества по товарам — один товар из десяти сканов даёт одну позицию;
- * 3. прочитать позиции документа один раз (это и база для проверки доставки);
- * 4. записать пачки товаров, по одному PUT на пачку;
- * 5. перечитать документ и сверить: что реально доехало — подтверждаем, остальное
- *    оставляем в журнале с причиной.
+ * 3. прочитать позиции документа: это и серверное количество, и `meta` для записи; перед каждой
+ *    следующей пачкой позиции перечитываются — документ могли изменить на компьютере;
+ * 4. посчитать целевое количество по товару как «база + весь журнал» и записать PATCH-ами
+ *    по пачкам, пропуская то, что уже лежит в документе;
+ * 5. перечитать документ и сверить: что реально доехало — подтверждаем, остальное оставляем
+ *    в журнале с причиной.
  *
- * Ошибка одной пачки не мешает остальным; обрывают выгрузку только потеря связи,
- * отказ авторизации и перегрузка сервера — тогда повтор после восстановления продолжит
- * с неотправленного, потому что подтверждённые строки уже убраны из журнала.
+ * Почему от базы, а не приращением: приращение («серверное + наше») после сбоя посреди пачек
+ * считает уже записанное второй раз и удваивает количество в накладной. База запоминается в
+ * строке журнала при первой отправке товара, поэтому повтор всегда даёт то же самое число.
+ *
+ * Ошибка одной пачки не мешает остальным: негодный товар остаётся строкой с причиной, а его
+ * товарищи по пачке не считаются виноватыми.
+ *
+ * Обрывают выгрузку только потеря связи, отказ авторизации и перегрузка сервера — тогда повтор
+ * после восстановления продолжит с неотправленного, потому что подтверждённые строки уже убраны
+ * из журнала.
  */
 class SyncEngine(private val repository: DocumentRepository) {
 
@@ -35,10 +44,11 @@ class SyncEngine(private val repository: DocumentRepository) {
         batchSize: Int,
         metaTypes: Map<String, String> = emptyMap(),
         onSent: (List<JournalEntry>) -> Unit = {},
+        onBaseline: (DocumentType, String, Double) -> Unit = { _, _, _ -> },
         onStage: (String) -> Unit = {},
     ): Outcome {
-        val confirmed = mutableListOf<JournalEntry>()
-        val failed = mutableListOf<FailedLine>()
+        val confirmed = LinkedHashMap<Long, JournalEntry>()
+        val failed = LinkedHashMap<Long, FailedLine>()
         val skipped = mutableMapOf<DocumentType, Int>()
         var batches = 0
 
@@ -52,47 +62,102 @@ class SyncEngine(private val repository: DocumentRepository) {
                 continue
             }
 
-            val quantities = BatchPlanner.aggregate(typeEntries)
-            if (quantities.isEmpty()) continue
+            val journal = BatchPlanner.aggregate(typeEntries)
+            if (journal.isEmpty()) continue
             val byHref = typeEntries.filter { it.productHref.isNotBlank() }.groupBy { it.productHref }
 
-            onStage(stageText(type, quantities.size))
+            onStage(stageText(type, journal.size))
             try {
-                val positions = repository.positions(type, doc.id).toMutableList()
-                val serverQuantities = repository.quantities(positions)
-                val expected = BatchPlanner.expected(serverQuantities, quantities)
+                val positions = repository.positions(type, doc.id)
+                val onServer = repository.quantities(positions)
 
-                for (batch in BatchPlanner.chunks(quantities, batchSize)) {
-                    repository.withRateLimitRetry {
-                        repository.putBatch(type, doc.id, positions, batch, metaTypes)
+                // База по товару: сохранённая в журнале, а если её нет (данные 1.8.0) — текущее
+                // серверное количество без уже отправленных строк: они там заведомо лежат.
+                val baseline = HashMap<String, Double>(journal.size)
+                for (href in journal.keys) {
+                    val stored = BatchPlanner.baselineOf(typeEntries, href)
+                    val value = stored ?: ((onServer[href] ?: 0.0) - sentAmount(byHref[href].orEmpty()))
+                    baseline[href] = value.coerceAtLeast(0.0)
+                    if (stored == null) onBaseline(type, href, baseline.getValue(href))
+                }
+
+                val targets = BatchPlanner.targets(baseline, journal)
+
+                // Уже доехавшее не отправляем повторно: ни запроса, ни риска удвоить количество.
+                for (href in BatchPlanner.delivered(targets, onServer)) {
+                    for (entry in byHref[href].orEmpty()) {
+                        confirmed[entry.seq] = entry
+                        failed.remove(entry.seq)
                     }
-                    batches++
-                    val sentEntries = batch.keys.flatMap { byHref[it].orEmpty() }
-                    onSent(sentEntries)
+                }
+
+                val pending = BatchPlanner.pending(targets, onServer)
+                // Строки для записи: первую пачку пишем по только что прочитанным позициям —
+                // между чтением и PATCH нет ни одного запроса, только расчёт. Перед остальными
+                // перечитываем: пока шла запись, документ могли править на компьютере, и по старому
+                // составу строк вычет «остальных» посчитается неверно, а сумма разъедется.
+                var rows = positions
+                var firstBatch = true
+                for (batch in BatchPlanner.chunks(pending, batchSize)) {
+                    try {
+                        if (!firstBatch) rows = repository.positions(type, doc.id)
+                        firstBatch = false
+                        val duplicates = repository.withRateLimitRetry {
+                            repository.putPositions(type, doc.id, rows, batch, metaTypes)
+                        }
+                        batches++
+                        for (href in duplicates) {
+                            for (entry in byHref[href].orEmpty()) {
+                                failed[entry.seq] = FailedLine(entry, DUPLICATE_MESSAGE)
+                            }
+                        }
+                        val sentEntries = batch.keys
+                            .filterNot { it in duplicates }
+                            .flatMap { byHref[it].orEmpty() }
+                        onSent(sentEntries)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (e.abortsBatch) {
+                            return Outcome(confirmed.values.toList(), failed.values.toList(), batches, skipped, reasonOf(e))
+                        }
+                        // Падает только эта пачка: остальные товары едут дальше.
+                        val reason = reasonOf(e)
+                        for (entry in batch.keys.flatMap { byHref[it].orEmpty() }) {
+                            failed[entry.seq] = FailedLine(entry, reason)
+                        }
+                    }
                     delay(PAUSE_BETWEEN_BATCHES_MS)
                 }
 
                 val actual = repository.deliveredQuantities(type, doc.id)
-                val delivered = BatchPlanner.delivered(expected, actual)
+                val delivered = BatchPlanner.delivered(targets, actual)
                 for ((href, hrefEntries) in byHref) {
                     if (href in delivered) {
-                        confirmed.addAll(hrefEntries)
+                        for (entry in hrefEntries) {
+                            confirmed[entry.seq] = entry
+                            failed.remove(entry.seq)
+                        }
                     } else {
                         val reason = "Сервер не подтвердил количество по товару ${hrefEntries.first().name}"
-                        failed.addAll(hrefEntries.map { FailedLine(it, reason) })
+                        for (entry in hrefEntries) {
+                            failed.putIfAbsent(entry.seq, FailedLine(entry, reason))
+                        }
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (e.abortsBatch) {
-                    return Outcome(confirmed, failed, batches, skipped, reasonOf(e))
+                    return Outcome(confirmed.values.toList(), failed.values.toList(), batches, skipped, reasonOf(e))
                 }
                 val reason = reasonOf(e)
-                failed.addAll(byHref.values.flatten().map { FailedLine(it, reason) })
+                for (entry in byHref.values.flatten()) {
+                    failed[entry.seq] = FailedLine(entry, reason)
+                }
             }
         }
-        return Outcome(confirmed, failed, batches, skipped, null)
+        return Outcome(confirmed.values.toList(), failed.values.toList(), batches, skipped, null)
     }
 
     /** Доставка уже отправленных строк: повторное чтение документов без записи. */
@@ -118,10 +183,13 @@ class SyncEngine(private val repository: DocumentRepository) {
                 val actual = repository.deliveredQuantities(type, doc.id)
                 for (entry in typeEntries) {
                     // Строка считается доставленной, если в документе есть её количество.
-                    // Для повторных сканов одного товара сверяем суммарное количество по товару.
-                    val total = typeEntries.filter { it.productHref == entry.productHref }.sumOf { it.quantity }
+                    // Для повторных сканов одного товара сверяем суммарное количество по товару,
+                    // отсчитывая от базы: в документе лежит «база + журнал», а не только журнал.
+                    val sameProduct = typeEntries.filter { it.productHref == entry.productHref }
+                    val base = sameProduct.firstNotNullOfOrNull { it.baseline } ?: 0.0
+                    val total = base + sameProduct.sumOf { it.quantity }
                     val onServer = actual[entry.productHref] ?: 0.0
-                    if (onServer + EPSILON >= total) {
+                    if (BatchPlanner.reached(onServer, total)) {
                         confirmed.add(entry)
                     } else {
                         failed.add(FailedLine(entry, "В документе нет нужного количества"))
@@ -136,6 +204,10 @@ class SyncEngine(private val repository: DocumentRepository) {
         }
         return Outcome(confirmed, failed, 0, skipped, null)
     }
+
+    /** Сколько товара по строкам уже получило подтверждение записи (200 от сервера). */
+    private fun sentAmount(entries: List<JournalEntry>): Double =
+        entries.filter { it.state == LineState.SENT }.sumOf { it.quantity }
 
     private fun stageText(type: DocumentType, products: Int): String =
         "Отправляем ${title(type)}: $products поз."
@@ -153,7 +225,7 @@ class SyncEngine(private val repository: DocumentRepository) {
 
     private companion object {
         const val PAUSE_BETWEEN_BATCHES_MS = 120L
-        const val EPSILON = 1e-6
+        const val DUPLICATE_MESSAGE = "В документе несколько строк товара, целевое количество меньше остальных — сведите строки вручную"
         val SYNC_ORDER = listOf(DocumentType.SUPPLY, DocumentType.LOSS, DocumentType.MOVE)
     }
 }

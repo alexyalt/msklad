@@ -58,6 +58,13 @@ data class JournalEntry(
     val error: String = "",
     val createdAt: Long = 0L,
     val sentAt: Long = 0L,
+    /**
+     * Количество товара в документе до наших правок («база»). Запоминается при первой отправке
+     * товара и дальше не меняется: целевое количество = база + весь журнал по товару, поэтому
+     * повторная отправка после сбоя сети или гибели процесса не удваивает количество.
+     * `null` — товар ещё ни разу не отправляли.
+     */
+    val baseline: Double? = null,
 ) {
     val isOpen: Boolean
         get() = state == LineState.QUEUED || state == LineState.SENT || state == LineState.ERROR
@@ -118,6 +125,21 @@ data class OfflineSnapshot(
         copy(entries = entries.filterNot { it.seq == seq })
 
     fun withEntries(list: List<JournalEntry>): OfflineSnapshot = copy(entries = list)
+
+    /**
+     * Запоминает базу по товару во всех открытых строках этого документа.
+     * Уже записанную базу не трогаем: она — точка отсчёта для целевого количества.
+     */
+    fun withBaseline(docType: DocumentType, href: String, value: Double): OfflineSnapshot =
+        copy(
+            entries = entries.map { entry ->
+                if (entry.docType == docType && entry.productHref == href && entry.baseline == null) {
+                    entry.copy(baseline = value)
+                } else {
+                    entry
+                }
+            }
+        )
 
     /**
      * Переносит подтверждённую строку в базовый остаток и убирает её из журнала.
@@ -184,7 +206,18 @@ data class OfflineSnapshot(
         return items.firstOrNull { normalizeCode(it.name).contains(key) }
     }
 
-    private val index: SearchIndex by lazy { SearchIndex(items) }
+    /**
+     * Индекс поиска строится один раз на снимок.
+     *
+     * Поле обязано быть transient: Gson пишет в файл все поля объекта, и делегат `by lazy`
+     * уезжал туда как `index$delegate`. После этого снимок не читался обратно ни разу —
+     * `fromJson` падал на разборе делегата, ошибка глушилась, и база возвращалась пустой.
+     */
+    @Transient
+    private var cachedIndex: SearchIndex? = null
+
+    private val index: SearchIndex
+        get() = cachedIndex ?: SearchIndex(items).also { cachedIndex = it }
 
     private class SearchIndex(items: List<OfflineItem>) {
         val byBarcode = HashMap<String, OfflineItem>(items.size * 2)

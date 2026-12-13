@@ -190,4 +190,51 @@ class OfflineStoreTest {
         // Испорченный файл не удаляем: это данные клиента, их может починить поддержка.
         assertTrue(legacyPrefs.has("snapshot"))
     }
+
+    // ------------------------------------------------------------ отказ сервера
+
+    @Test
+    fun `отказ сервера переживает перезапуск приложения`() {
+        // Красная строка журнала — это LineState.ERROR с причиной отказа. Причина нужна после
+        // перезапуска: иначе кладовщик видит жирную строку без объяснения, почему она не ушла.
+        store.save(
+            OfflineSnapshot(
+                items = listOf(item("P1", 4.0)),
+                entries = listOf(
+                    entry(1, "P1").copy(
+                        state = LineState.ERROR,
+                        error = "Остаток товара не может быть отрицательным",
+                        createdAt = 500L,
+                    ),
+                ),
+            )
+        )
+
+        val reopened = OfflineStore(prefs, legacyPrefs, OfflineCodec(now = { 2000L }))
+        val line = reopened.load().entries.single()
+
+        assertEquals(LineState.ERROR, line.state)
+        assertEquals("Остаток товара не может быть отрицательным", line.error)
+        assertEquals(500L, line.createdAt)
+        assertEquals(listOf(1L), reopened.load().errorEntries.map { it.seq })
+    }
+
+    @Test
+    fun `состояние отправленных строк не путается с отказом`() {
+        store.save(
+            OfflineSnapshot(
+                entries = listOf(
+                    entry(1, "P1").copy(state = LineState.SENT, sentAt = 700L),
+                    entry(2, "P2").copy(state = LineState.QUEUED),
+                ),
+            )
+        )
+
+        val loaded = store.load().entries.associateBy { it.seq }
+
+        assertEquals(LineState.SENT, loaded.getValue(1L).state)
+        assertEquals(700L, loaded.getValue(1L).sentAt)
+        assertEquals(LineState.QUEUED, loaded.getValue(2L).state)
+        assertTrue(loaded.values.none { it.state == LineState.ERROR })
+    }
 }

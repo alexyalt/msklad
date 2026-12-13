@@ -25,6 +25,8 @@ import ru.msklad.scanner.data.OfflineSnapshot
 import ru.msklad.scanner.data.offlineStore
 import ru.msklad.scanner.data.Settings
 import ru.msklad.scanner.data.SettingsStore
+import ru.msklad.scanner.data.StockGuard
+import ru.msklad.scanner.data.StorePicker
 import ru.msklad.scanner.data.SyncEngine
 import ru.msklad.scanner.data.formatQuantity
 import ru.msklad.scanner.data.withUom

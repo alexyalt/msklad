@@ -31,6 +31,7 @@
     <string name="camera_denied">Нет доступа к камере. Код можно ввести вручную.</string>
     <string name="camera_failed">Не удалось запустить камеру</string>
     <string name="load_base">Загрузить базу</string>
+    <string name="sync_section_title">Синхронизация с сервером</string>
     <string name="send_button">Отправить (%1$d)</string>
     <string name="send_button_empty">Отправить</string>
     <string name="check_button">Проверить</string>

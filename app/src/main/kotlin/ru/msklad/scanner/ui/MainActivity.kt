@@ -14,7 +14,6 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
@@ -64,7 +63,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var analysisExecutor: ExecutorService
     private lateinit var adapter: JournalAdapter
 
-    private val viewModel: MainViewModel by viewModels()
+    // Модель общая с настройками: загрузка базы и отправка живут там же, где и журнал.
+    private val viewModel: MainViewModel by lazy { MainViewModel.shared(application) }
     private val barcodeScanner = BarcodeScanning.getClient()
 
     private var cameraProvider: ProcessCameraProvider? = null
@@ -112,8 +112,6 @@ class MainActivity : AppCompatActivity() {
         binding.submitButton.setOnClickListener { submitManual() }
         binding.quantityMinus.setOnClickListener { stepQuantity(-1.0) }
         binding.quantityPlus.setOnClickListener { stepQuantity(1.0) }
-        binding.loadBaseButton.setOnClickListener { viewModel.loadBase() }
-        binding.sendButton.setOnClickListener { viewModel.sync() }
         binding.checkButton.setOnClickListener { viewModel.checkDelivery() }
         binding.clearButton.setOnClickListener { confirmClear() }
         binding.fillLossButton.setOnClickListener { confirmFillLoss() }
@@ -454,11 +452,6 @@ class MainActivity : AppCompatActivity() {
             else getString(R.string.journal_title, entries.size)
         binding.emptyHint.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
 
-        val open = snapshot.openEntries.size
-        binding.sendButton.text =
-            if (open == 0) getString(R.string.send_button_empty)
-            else getString(R.string.send_button, open)
-        binding.sendButton.isEnabled = open > 0
         binding.clearButton.isEnabled = entries.isNotEmpty()
         renderFillLossButton()
     }
@@ -490,7 +483,6 @@ class MainActivity : AppCompatActivity() {
         }
         binding.sourceStoreText.isClickable = hasBase
         binding.targetStoreText.isClickable = hasBase
-        binding.loadBaseButton.isEnabled = true
     }
 
     /**
@@ -513,8 +505,6 @@ class MainActivity : AppCompatActivity() {
         binding.progressBar.visibility = if (busy) View.VISIBLE else View.GONE
         binding.checkButton.isEnabled = !busy
         binding.clearButton.isEnabled = !busy && snapshot.entries.isNotEmpty()
-        binding.loadBaseButton.isEnabled = !busy
-        binding.sendButton.isEnabled = !busy && snapshot.openEntries.isNotEmpty()
         renderFillLossButton()
     }
 

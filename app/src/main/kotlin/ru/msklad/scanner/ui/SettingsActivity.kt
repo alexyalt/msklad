@@ -7,6 +7,7 @@ import android.widget.ImageButton
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -17,6 +18,7 @@ import kotlinx.coroutines.launch
 import ru.msklad.scanner.R
 import ru.msklad.scanner.data.DocInfo
 import ru.msklad.scanner.data.DocumentType
+import ru.msklad.scanner.data.OfflineSnapshot
 import ru.msklad.scanner.data.PrintServerAddress
 import ru.msklad.scanner.data.Settings
 import ru.msklad.scanner.data.SettingsStore
@@ -29,6 +31,18 @@ import java.util.Locale
 class SettingsActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySettingsBinding
     private val viewModel: SettingsViewModel by viewModels()
+
+    /** Общая модель с главным экраном: здесь живут загрузка базы и отправка журнала. */
+    private val main: MainViewModel by lazy { MainViewModel.shared(application) }
+
+    /** Синхронизация идёт: держим кнопки неактивными и показываем прогресс. */
+    private var remoteBusy = false
+
+    /** Пользователь уже нажимал загрузку/отправку на этом экране: только тогда показываем итог. */
+    private var remoteStarted = false
+
+    /** Последнее состояние проверки документов из [SettingsViewModel]. */
+    private var settingsState = SettingsState()
 
     /** Документы, поля которых сейчас редактируются (карандаш уже стал галочкой). */
     private val editing = mutableSetOf<DocumentType>()
@@ -75,6 +89,8 @@ class SettingsActivity : AppCompatActivity() {
         // «Начать» больше не ходит на сервер: сохраняет настройки и сразу возвращает в сканер.
         binding.startButton.setOnClickListener { collectSettings()?.let(viewModel::start) }
         binding.downloadLogButton.setOnClickListener { createLogDocument.launch(logFileName()) }
+        binding.loadBaseButton.setOnClickListener { startRemote { main.loadBase() } }
+        binding.sendButton.setOnClickListener { startRemote { main.sync() } }
 
         cachedDocs.putAll(viewModel.cachedDocs())
         for (type in DocumentType.values()) setupDocRow(type)
@@ -96,6 +112,10 @@ class SettingsActivity : AppCompatActivity() {
                         setEditing(event.type, false)
                     }
                 }
+                launch { main.busy.collect { renderRemoteBusy(it) } }
+                launch { main.status.collect { renderRemoteStatus(it) } }
+                launch { main.result.collect { renderRemoteResult(it) } }
+                launch { main.snapshot.collect { renderSendButton(it) } }
             }
         }
     }
@@ -104,7 +124,8 @@ class SettingsActivity : AppCompatActivity() {
         "msklad-log-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date()) + ".txt"
 
     private fun render(state: SettingsState) {
-        binding.progress.visibility = if (state.loading) View.VISIBLE else View.GONE
+        settingsState = state
+        renderProgress()
         // Возврат в сканер не блокируем никогда: даже если проверка документа ещё идёт.
         binding.startButton.isEnabled = true
         for (type in DocumentType.values()) docIcon(type).isEnabled = !state.loading
@@ -112,6 +133,67 @@ class SettingsActivity : AppCompatActivity() {
         val error = state.error
         binding.errorText.visibility = if (error == null) View.GONE else View.VISIBLE
         binding.errorText.text = error.orEmpty()
+    }
+
+    /** Прогресс один на экран: проверка документа и загрузка/отправка. */
+    private fun renderProgress() {
+        binding.progress.visibility =
+            if (settingsState.loading || remoteBusy) View.VISIBLE else View.GONE
+    }
+
+    // ------------------------------------------------------------ синхронизация
+
+    /**
+     * Кнопки «Загрузить базу» и «Отправить» (перенесены с главного экрана).
+     * Сначала сохраняем поля формы, чтобы запрос ушёл с теми данными,
+     * которые пользователь видит на экране.
+     */
+    private fun startRemote(action: () -> Unit) {
+        if (main.busy.value) return
+        viewModel.remember(readSettings())
+        main.reload()
+        remoteStarted = true
+        action()
+        renderRemoteResult(main.result.value)
+    }
+
+    private fun renderRemoteBusy(busy: Boolean) {
+        remoteBusy = busy
+        renderProgress()
+        renderSendButton(main.snapshot.value)
+    }
+
+    /** Кнопка отправки с числом неотправленных строк + сводка последней синхронизации. */
+    private fun renderSendButton(snapshot: OfflineSnapshot) {
+        val open = snapshot.openEntries.size
+        binding.sendButton.text =
+            if (open == 0) getString(R.string.send_button_empty)
+            else getString(R.string.send_button, open)
+        binding.loadBaseButton.isEnabled = !remoteBusy
+        binding.sendButton.isEnabled = !remoteBusy && open > 0
+        renderOfflineLines(viewModel.savedSummary())
+    }
+
+    private fun renderRemoteStatus(text: String) {
+        binding.remoteStatusText.text = text
+        binding.remoteStatusText.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+    }
+
+    /** Итог загрузки базы или отправки под кнопками: тем же цветом, что и на главном экране. */
+    private fun renderRemoteResult(result: ResultView) {
+        val visible = remoteStarted && result.title.isNotBlank()
+        binding.syncResultText.visibility = if (visible) View.VISIBLE else View.GONE
+        if (!visible) return
+        binding.syncResultText.text = listOf(result.title, result.detail, result.extra)
+            .filter { it.isNotBlank() }
+            .joinToString("\n")
+        val color = when (result.highlight) {
+            Highlight.SUCCESS -> R.color.confirm_green
+            Highlight.ERROR -> R.color.error_red
+            else -> R.color.text_primary
+        }
+        binding.syncResultText.setTextColor(ContextCompat.getColor(this, color))
+        renderOfflineLines(viewModel.savedSummary())
     }
 
     /** Итог последней синхронизации обновляется при каждом возврате с экрана сканирования. */

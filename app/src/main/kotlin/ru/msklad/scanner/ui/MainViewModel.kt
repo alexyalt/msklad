@@ -711,11 +711,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         fail(message)
     }
 
-    private companion object {
-        const val DEDUP_MS = 1200L
-        const val EPSILON = 1e-9
-        const val MAX_NETWORK_LINE = 80
-        const val MAX_NETWORK_LINES = 12
-        const val NETWORK_LOG_VISIBLE = 5
+    companion object {
+        @Volatile
+        private var sharedInstance: MainViewModel? = null
+
+        /**
+         * Один экземпляр модели на приложение: главный экран и настройки работают с одним
+         * состоянием (журнал, база, результат). Поэтому отправка и загрузка базы из настроек
+         * видны на экране сканирования сразу, а уход с экрана настроек не обрывает запрос.
+         */
+        fun shared(app: Application): MainViewModel =
+            sharedInstance ?: synchronized(this) {
+                sharedInstance ?: MainViewModel(app.applicationContext as Application)
+                    .also { sharedInstance = it }
+            }
+
+        private const val DEDUP_MS = 1200L
+        private const val EPSILON = 1e-9
+        private const val MAX_NETWORK_LINE = 80
+        private const val MAX_NETWORK_LINES = 12
+        private const val NETWORK_LOG_VISIBLE = 5
     }
 }

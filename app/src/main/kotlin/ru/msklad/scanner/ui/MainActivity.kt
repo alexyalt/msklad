@@ -111,6 +111,7 @@ class MainActivity : AppCompatActivity() {
         binding.sendButton.setOnClickListener { viewModel.sync() }
         binding.checkButton.setOnClickListener { viewModel.checkDelivery() }
         binding.clearButton.setOnClickListener { confirmClear() }
+        binding.fillLossButton.setOnClickListener { confirmFillLoss() }
 
         val submitOnDone = TextView.OnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
@@ -147,6 +148,7 @@ class MainActivity : AppCompatActivity() {
                             binding.docToggle.check(docButtonId(it))
                         }
                         renderSubtitle()
+                        renderFillLossButton()
                     }
                 }
                 launch {
@@ -175,6 +177,7 @@ class MainActivity : AppCompatActivity() {
         viewModel.reload()
         renderSubtitle()
         renderDocButtons()
+        renderFillLossButton()
         updateCamera()
     }
 
@@ -376,6 +379,16 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Подтверждение перед переносом всех остатков исходного склада в списание. */
+    private fun confirmFillLoss() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.fill_loss_button)
+            .setMessage(getString(R.string.fill_loss_confirm, snapshot.liveSourceCount()))
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ -> viewModel.fillLoss() }
+            .show()
+    }
+
     private fun docButtonId(type: DocumentType) = when (type) {
         DocumentType.MOVE -> R.id.docMove
         DocumentType.SUPPLY -> R.id.docSupply
@@ -405,6 +418,17 @@ class MainActivity : AppCompatActivity() {
             else getString(R.string.send_button, open)
         binding.sendButton.isEnabled = open > 0
         binding.clearButton.isEnabled = entries.isNotEmpty()
+        renderFillLossButton()
+    }
+
+    /**
+     * «Загр. расх.» есть только на листе списания: на оприходовании она не нужна.
+     * Пока базы нет, переносить нечего, поэтому кнопка неактивна.
+     */
+    private fun renderFillLossButton() {
+        val visible = viewModel.docType.value == DocumentType.LOSS
+        binding.fillLossButton.visibility = if (visible) View.VISIBLE else View.GONE
+        binding.fillLossButton.isEnabled = visible && snapshot.hasBase && !viewModel.busy.value
     }
 
     /**
@@ -449,6 +473,7 @@ class MainActivity : AppCompatActivity() {
         binding.clearButton.isEnabled = !busy && snapshot.entries.isNotEmpty()
         binding.loadBaseButton.isEnabled = !busy
         binding.sendButton.isEnabled = !busy && snapshot.openEntries.isNotEmpty()
+        renderFillLossButton()
     }
 
     private fun renderResult(result: ResultView) {

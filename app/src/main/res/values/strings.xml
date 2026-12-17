@@ -31,6 +31,11 @@
     <string name="send_button">Отправить (%1$d)</string>
     <string name="send_button_empty">Отправить</string>
     <string name="check_button">Проверить</string>
+    <string name="fill_loss_button">Загр. расх.</string>
+    <string name="fill_loss_confirm">Добавить в документ списания все оставшиеся остатки исходного склада (%1$d поз.)? Уже добавленные строки журнала сохранятся.</string>
+    <string name="fill_loss_empty">На исходном складе нет остатков для списания</string>
+    <string name="fill_loss_done_title">В списание добавлено позиций: %1$d</string>
+    <string name="fill_loss_done_detail">Остатки исходного склада перенесены в журнал списания</string>
     <string name="clear_button">Очистить</string>
     <string name="export_button">Выгрузить</string>
     <string name="journal_title">Журнал · %1$d</string>

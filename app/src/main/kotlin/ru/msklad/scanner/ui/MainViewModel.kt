@@ -20,6 +20,7 @@ import ru.msklad.scanner.data.DocumentRepository
 import ru.msklad.scanner.data.DocumentType
 import ru.msklad.scanner.data.JournalEntry
 import ru.msklad.scanner.data.LineState
+import ru.msklad.scanner.data.LossFill
 import ru.msklad.scanner.data.OfflineExport
 import ru.msklad.scanner.data.OfflineItem
 import ru.msklad.scanner.data.OfflineSnapshot
@@ -335,6 +336,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             detail = app.getString(R.string.journal_cleared_detail),
             highlight = Highlight.NONE,
         )
+    }
+
+    /**
+     * «Загр. расх.» на листе списания: все оставшиеся остатки исходного склада становятся
+     * строками списания. Остальная логика не меняется — строки можно править, удалять и слать.
+     */
+    fun fillLoss() {
+        if (_docType.value != DocumentType.LOSS) return
+        val snapshot = _snapshot.value
+        val app = getApplication<Application>()
+        if (!snapshot.hasBase) {
+            fail(app.getString(R.string.result_no_base))
+            return
+        }
+        val entries = LossFill.entries(snapshot, System.currentTimeMillis())
+        if (entries.isEmpty()) {
+            info(app.getString(R.string.fill_loss_empty))
+            return
+        }
+        save(LossFill.apply(snapshot, entries))
+        for (entry in entries) logOperation(entry, OperationEvent.SCAN)
+        _result.value = ResultView(
+            title = app.getString(R.string.fill_loss_done_title, entries.size),
+            detail = app.getString(R.string.fill_loss_done_detail),
+            highlight = Highlight.SUCCESS,
+        )
+        _sounds.trySend(Sound.SUCCESS)
     }
 
     // ------------------------------------------------------------ сеть

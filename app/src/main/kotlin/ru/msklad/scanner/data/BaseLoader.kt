@@ -1,6 +1,7 @@
 package ru.msklad.scanner.data
 
 import com.google.gson.JsonObject
+import ru.msklad.scanner.api.ApiException
 import ru.msklad.scanner.api.MoySkladApi
 import ru.msklad.scanner.api.apiCall
 import ru.msklad.scanner.api.href

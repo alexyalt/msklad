@@ -6,6 +6,7 @@ import ru.msklad.scanner.api.ApiException
 import ru.msklad.scanner.api.MoySkladApi
 import ru.msklad.scanner.api.abortsBatch
 import ru.msklad.scanner.api.apiCall
+import ru.msklad.scanner.api.href
 import ru.msklad.scanner.api.isRateLimited
 import ru.msklad.scanner.api.obj
 import ru.msklad.scanner.api.rows

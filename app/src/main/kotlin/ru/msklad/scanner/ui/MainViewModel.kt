@@ -19,9 +19,9 @@ import ru.msklad.scanner.data.CodeInput
 import ru.msklad.scanner.data.DocInfo
 import ru.msklad.scanner.data.DocumentRepository
 import ru.msklad.scanner.data.DocumentType
+import ru.msklad.scanner.data.JournalEditor
 import ru.msklad.scanner.data.JournalEntry
-import ru.msklad.scanner.data.LineState
-import ru.msklad.scanner.data.LossFill
+import ru.msklad.scanner.data.ScanDedup
 import ru.msklad.scanner.data.OfflineExport
 import ru.msklad.scanner.data.OfflineItem
 import ru.msklad.scanner.data.OfflineSnapshot
@@ -37,11 +37,7 @@ import ru.msklad.scanner.data.StockDirectory
 import ru.msklad.scanner.data.StockItem
 import ru.msklad.scanner.data.StockGuard
 import ru.msklad.scanner.data.StorePicker
-import ru.msklad.scanner.data.SyncEngine
 import ru.msklad.scanner.data.withUom
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 enum class Highlight { NONE, SUCCESS, WARNING, ERROR }
 
@@ -61,7 +57,7 @@ enum class Sound { SCAN, SUCCESS, ERROR }
  * Приложение не переключается между онлайн и офлайном: сначала загружаем базу остатков,
  * потом работаем с локальной копией, правим её сканами и в конце отправляем пакетами.
  */
-class MainViewModel(app: Application) : AndroidViewModel(app) {
+class MainViewModel(app: Application) : AndroidViewModel(app), SyncHost {
 
     private val settingsStore = SettingsStore(app)
     private val store = offlineStore(app)
@@ -111,40 +107,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _clearInput = Channel<Unit>(Channel.CONFLATED)
     val clearInput = _clearInput.receiveAsFlow()
 
-    private var lastScanCode: String? = null
-    private var lastScanAt = 0L
+    private val dedup = ScanDedup()
 
-    // Живая лента запросов и ответов сервера для блока результата. Перехватчик зовёт
-    // onNetworkLine из потока OkHttp, поэтому список под замком, а отрисовка — в главном потоке.
-    private val networkLog = ArrayList<String>()
-    private val networkLogLock = Any()
-    private var networkTask: String? = null
+    private val networkFeed = NetworkFeed()
+
+    private val text = object : UiText {
+        override fun get(resId: Int, vararg args: Any): String =
+            getApplication<Application>().getString(resId, *args)
+    }
+    private val renderer = ResultRenderer(text)
+    private val syncFlow = SyncFlow(this, text, renderer)
 
     private fun startNetworkTask(title: String) {
-        synchronized(networkLogLock) { networkLog.clear() }
-        networkTask = title
+        networkFeed.start(title)
         renderNetworkProgress()
     }
 
     private fun stopNetworkTask() {
-        networkTask = null
+        networkFeed.stop()
     }
 
     private fun onNetworkLine(line: String) {
-        val trimmed = if (line.length <= MAX_NETWORK_LINE) line else line.take(MAX_NETWORK_LINE - 1) + "…"
-        synchronized(networkLogLock) {
-            networkLog.add(trimmed)
-            while (networkLog.size > MAX_NETWORK_LINES) networkLog.removeAt(0)
-        }
+        networkFeed.add(line)
         viewModelScope.launch(Dispatchers.Main.immediate) { renderNetworkProgress() }
     }
 
     private fun renderNetworkProgress() {
-        val title = networkTask ?: return
-        val tail = synchronized(networkLogLock) {
-            networkLog.takeLast(NETWORK_LOG_VISIBLE).joinToString("\n")
-        }
-        _result.value = ResultView(title = title, detail = tail, highlight = Highlight.NONE)
+        val progress = networkFeed.progress() ?: return
+        _result.value = ResultView(title = progress.first, detail = progress.second, highlight = Highlight.NONE)
     }
 
     init {
@@ -231,10 +221,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val code = CodeInput.clean(raw)
         if (code.isEmpty()) return false
         if (!CodeInput.allowedForScanner(code, settings.internalBarcodesOnly)) return false
-        val now = SystemClock.elapsedRealtime()
-        if (code == lastScanCode && now - lastScanAt < DEDUP_MS) return false
-        lastScanCode = code
-        lastScanAt = now
+        if (!dedup.accept(code, SystemClock.elapsedRealtime())) return false
         return add(product = find(code, allowName = false), code = code, quantity = 1.0, manual = false)
     }
 
@@ -276,20 +263,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
             return false
         }
-        val entry = JournalEntry(
-            seq = snapshot.nextSeq,
-            code = if (manual && code.isNotBlank()) code else product.code.ifBlank { code },
-            name = product.name,
-            productHref = product.href,
-            quantity = quantity,
-            docType = type,
-            uom = product.uom,
-            state = LineState.QUEUED,
-            createdAt = System.currentTimeMillis(),
-        )
-        val updated = snapshot.addEntry(entry)
+        val added = JournalEditor.add(snapshot, product, code, quantity, manual, type, System.currentTimeMillis())
+        val updated = added.snapshot
         save(updated)
-        logOperation(entry, OperationEvent.SCAN)
+        logOperation(added.entry, OperationEvent.SCAN)
 
         val shownCode = product.code.ifBlank { code }
         val detail = when (type) {
@@ -324,42 +301,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun adjust(seq: Long, delta: Double) {
-        val snapshot = _snapshot.value
-        val entry = snapshot.entry(seq) ?: return
-        if (entry.state == LineState.SENT) {
-            fail(getApplication<Application>().getString(R.string.error_line_sent))
-            return
-        }
-        val quantity = entry.quantity + delta
-        if (quantity <= 0.0 + EPSILON) {
-            remove(seq)
-            return
-        }
-        if (delta > 0 && entry.docType != DocumentType.SUPPLY) {
-            // Плюс в журнале упирается в тот же остаток источника, что и ввод: строке возвращается
-            // только её собственное количество, остальное уже занято другими строками журнала.
-            val limit = StockGuard.limit(snapshot, entry.productHref, entry.quantity)
-            if (quantity > limit + EPSILON) {
-                fail(
-                    getApplication<Application>().getString(
-                        R.string.error_oversell,
-                        withUom(limit, entry.uom),
-                        withUom(quantity, entry.uom),
-                    )
+        val app = getApplication<Application>()
+        when (val result = JournalEditor.adjust(_snapshot.value, seq, delta)) {
+            JournalEditor.Adjust.Unchanged -> return
+            JournalEditor.Adjust.Sent -> fail(app.getString(R.string.error_line_sent))
+            is JournalEditor.Adjust.Exceeds -> fail(
+                app.getString(
+                    R.string.error_oversell,
+                    withUom(result.limit, result.uom),
+                    withUom(result.quantity, result.uom),
                 )
-                return
+            )
+            is JournalEditor.Adjust.Removed -> remove(seq)
+            is JournalEditor.Adjust.Updated -> {
+                save(result.snapshot)
+                logOperation(result.entry, OperationEvent.ADJUST, result.delta)
+                refreshResult()
             }
         }
-        save(snapshot.replaceEntry(entry.copy(quantity = quantity, state = LineState.QUEUED, error = "")))
-        logOperation(entry, OperationEvent.ADJUST, delta)
-        refreshResult()
     }
 
     /** Удаление строки из журнала: локальный остаток сразу возвращается к базовому. */
     fun remove(seq: Long) {
         val snapshot = _snapshot.value
         val entry = snapshot.entry(seq) ?: return
-        save(snapshot.withoutEntry(seq))
+        save(JournalEditor.remove(snapshot, seq))
         logOperation(entry, OperationEvent.REMOVE, -entry.quantity)
         val app = getApplication<Application>()
         _result.value = ResultView(
@@ -373,7 +339,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun clearJournal() {
         val snapshot = _snapshot.value
         if (snapshot.entries.isEmpty()) return
-        save(snapshot.withEntries(emptyList()))
+        save(JournalEditor.clear(snapshot))
         for (entry in snapshot.entries) {
             logOperation(entry, OperationEvent.REMOVE, -entry.quantity)
         }
@@ -397,12 +363,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             fail(app.getString(R.string.result_no_base))
             return
         }
-        val entries = LossFill.entries(snapshot, System.currentTimeMillis())
+        val entries = JournalEditor.fillLoss(snapshot, System.currentTimeMillis())
         if (entries.isEmpty()) {
             info(app.getString(R.string.fill_loss_empty))
             return
         }
-        save(LossFill.apply(snapshot, entries))
+        save(JournalEditor.applyFillLoss(snapshot, entries))
         for (entry in entries) logOperation(entry, OperationEvent.SCAN)
         _result.value = ResultView(
             title = app.getString(R.string.fill_loss_done_title, entries.size),
@@ -422,37 +388,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _busy.value = true
             startNetworkTask(getApplication<Application>().getString(R.string.network_loading_base))
             try {
-                val move = resolveDoc(DocumentType.MOVE, repo, required = true) ?: return@launch
-                _status.value = getApplication<Application>().getString(R.string.status_base_loading)
-                // Неподтверждённые строки перед перезагрузкой базы проверяем: иначе серверные
-                // остатки сложатся с тем, что уже доехало, и локальные цифры поедут.
-                if (_snapshot.value.sentEntries.isNotEmpty()) {
-                    _status.value = getApplication<Application>().getString(R.string.status_checking)
-                    checkDeliveryInternal(repo, silent = true)
-                }
-                val base = repo.loadBase(move) { text -> _status.value = text }
-                val snapshot = _snapshot.value
-                val updated = snapshot.copy(
-                    sourceName = base.sourceName,
-                    targetName = base.targetName,
-                    items = base.items,
-                    savedAt = System.currentTimeMillis(),
-                )
-                save(updated)
-                stampSync()
-                val app = getApplication<Application>()
-                val summary = listOf(
-                    app.getString(R.string.sync_base_line, base.items.size),
-                    app.getString(R.string.sync_route_line, base.sourceName, base.targetName),
-                )
-                store.saveLastSync(_lastSyncAt.value, summary)
-                _result.value = ResultView(
-                    title = app.getString(R.string.base_loaded_title),
-                    detail = app.getString(R.string.base_loaded_detail, base.sourceName, base.targetName),
-                    extra = app.getString(R.string.base_loaded_count, base.items.size),
-                    highlight = Highlight.SUCCESS,
-                )
-                _sounds.trySend(Sound.SUCCESS)
+                syncFlow.loadBase(repo)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -481,26 +417,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             startNetworkTask(app.getString(R.string.network_loading_stock))
             try {
                 _status.value = app.getString(R.string.status_stock_loading)
-                // Разбор тысяч строк — не для главного потока: и сеть, и склейка ответов идут в IO.
-                val directory = withContext(Dispatchers.IO) {
-                    repo.loadStockDirectory { text -> _status.value = text }
+                when (val loaded = syncFlow.loadStockDirectory(repo)) {
+                    DirectoryLoad.Discarded -> {
+                        // Переключатель успели выключить во время загрузки — базу не сохраняем.
+                        withContext(Dispatchers.IO) { stockDirectoryStore.clear() }
+                        _stockDirectory.value = StockDirectory()
+                    }
+                    is DirectoryLoad.Loaded -> {
+                        _stockDirectory.value = loaded.directory
+                        withContext(Dispatchers.IO) { stockDirectoryStore.save(loaded.directory) }
+                    }
                 }
-                if (!settings.stockSearchEnabled) {
-                    // Переключатель успели выключить во время загрузки — базу не сохраняем.
-                    withContext(Dispatchers.IO) { stockDirectoryStore.clear() }
-                    _stockDirectory.value = StockDirectory()
-                    return@launch
-                }
-                _stockDirectory.value = directory
-                withContext(Dispatchers.IO) { stockDirectoryStore.save(directory) }
-                val time = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(directory.savedAt))
-                _result.value = ResultView(
-                    title = app.getString(R.string.stock_loaded_title),
-                    detail = app.getString(R.string.stock_loaded_detail, directory.items.size, directory.stores.size),
-                    extra = time,
-                    highlight = Highlight.SUCCESS,
-                )
-                _sounds.trySend(Sound.SUCCESS)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -526,33 +453,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _busy.value = true
             startNetworkTask(getApplication<Application>().getString(R.string.network_sending))
             try {
-                val types = open.map { it.docType }.toSet()
-                val docs = mutableMapOf<DocumentType, DocInfo>()
-                for (type in types) {
-                    val doc = resolveDoc(type, repo, required = false)
-                    if (doc != null) docs[type] = doc
-                }
-                if (docs.isEmpty()) {
-                    fail(getApplication<Application>().getString(R.string.error_no_documents))
-                    return@launch
-                }
-                val engine = SyncEngine(repo)
-                val metaTypes = _snapshot.value.items.associate { it.href to it.metaType }
-                val outcome = engine.push(
-                    entries = open,
-                    docs = docs,
-                    batchSize = settings.batchSize,
-                    metaTypes = metaTypes,
-                    onSent = { sent -> markSent(sent) },
-                    // База сохраняется сразу: если процесс убьют посреди пачек, повторная
-                    // отправка пойдёт от того же числа и не удвоит количество в документе.
-                    onBaseline = { type, href, value -> save(_snapshot.value.withBaseline(type, href, value)) },
-                    onStage = { text ->
-                        _status.value = text
-                    },
-                )
-                val message = apply(outcome, checking = false)
-                if (outcome.abortedReason != null) fail(message) else info(message)
+                syncFlow.sync(repo, open)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -578,7 +479,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _busy.value = true
             startNetworkTask(getApplication<Application>().getString(R.string.network_checking))
             try {
-                val message = checkDeliveryInternal(repo, silent = false)
+                val message = syncFlow.checkDelivery(repo)
                 info(message)
             } catch (e: CancellationException) {
                 throw e
@@ -592,90 +493,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun checkDeliveryInternal(repo: DocumentRepository, silent: Boolean): String {
-        val open = _snapshot.value.sentEntries
-        if (open.isEmpty()) return getApplication<Application>().getString(R.string.check_nothing)
-        val docs = mutableMapOf<DocumentType, DocInfo>()
-        for (type in open.map { it.docType }.toSet()) {
-            resolveDoc(type, repo, required = false)?.let { docs[type] = it }
-        }
-        val engine = SyncEngine(repo)
-        val outcome = engine.checkDelivery(open, docs) { text -> _status.value = text }
-        val message = apply(outcome, checking = true)
-        if (silent) return message
-        return message
-    }
-
-    private fun apply(outcome: SyncEngine.Outcome, checking: Boolean): String {
-        val app = getApplication<Application>()
-        var snapshot = _snapshot.value
-        for (entry in outcome.confirmed) {
-            snapshot = snapshot.baked(entry)
-        }
-        val failedSeq = outcome.failed.associateBy { it.entry.seq }
-        val previous = _snapshot.value.entries.associateBy { it.seq }
-        snapshot = snapshot.withEntries(
-            snapshot.entries.map { entry ->
-                val failure = failedSeq[entry.seq]
-                when {
-                    failure != null -> entry.copy(state = LineState.ERROR, error = failure.reason)
-                    else -> entry
-                }
-            }
-        )
-        save(snapshot)
-        stampSync()
-        for (failure in outcome.failed) {
-            val before = previous[failure.entry.seq]
-            if (before?.state != LineState.ERROR || before.error != failure.reason) {
-                logOperation(failure.entry, OperationEvent.FAIL)
-            }
-        }
-
-        val lines = mutableListOf<String>()
-        if (outcome.confirmed.isNotEmpty()) {
-            lines.add(app.getString(R.string.sync_confirmed, outcome.confirmed.size))
-        }
-        if (outcome.sentBatches > 0) {
-            lines.add(app.getString(R.string.sync_batches, outcome.sentBatches))
-        }
-        for ((type, count) in outcome.skipped) {
-            lines.add(app.getString(R.string.sync_skipped_type, documentTitle(type), count))
-        }
-        if (outcome.failed.isNotEmpty()) {
-            val first = outcome.failed.first()
-            lines.add(app.getString(R.string.sync_failed, outcome.failed.size, first.reason))
-        }
-        outcome.abortedReason?.let { lines.add(app.getString(R.string.sync_aborted, it)) }
-        if (lines.isEmpty()) lines.add(app.getString(R.string.sync_nothing_done))
-
-        val already = snapshot.entries.count { it.state == LineState.SENT }
-        if (already > 0) lines.add(app.getString(R.string.sync_unconfirmed_left, already))
-        store.saveLastSync(_lastSyncAt.value, lines)
-        _result.value = ResultView(
-            title = lines.first(),
-            detail = lines.drop(1).joinToString(" · "),
-            highlight = if (outcome.failed.isEmpty() && outcome.abortedReason == null) Highlight.SUCCESS else Highlight.ERROR,
-        )
-        _sounds.trySend(if (outcome.failed.isEmpty() && outcome.abortedReason == null) Sound.SUCCESS else Sound.ERROR)
-        if (outcome.confirmed.isNotEmpty()) _sounds.trySend(Sound.SUCCESS)
-        return lines.joinToString("\n")
-    }
-
-    private fun markSent(sent: List<JournalEntry>) {
-        if (sent.isEmpty()) return
-        val seqs = sent.map { it.seq }.toSet()
-        val snapshot = _snapshot.value
-        val now = System.currentTimeMillis()
-        val newlySent = snapshot.entries.filter { it.seq in seqs && it.state != LineState.SENT }
-        save(
-            snapshot.withEntries(
-                snapshot.entries.map { entry ->
-                    if (entry.seq in seqs) entry.copy(state = LineState.SENT, sentAt = now, error = "") else entry
-                }
-            )
-        )
-        for (entry in newlySent) logOperation(entry, OperationEvent.SENT)
+    override fun markSent(sent: List<JournalEntry>) {
+        val marked = JournalEditor.markSent(_snapshot.value, sent, System.currentTimeMillis()) ?: return
+        save(marked.snapshot)
+        for (entry in marked.newlySent) logOperation(entry, OperationEvent.SENT)
     }
 
     // ------------------------------------------------------------ служебное
@@ -684,29 +505,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun exportOperationLog(): String = operationLog(getApplication<Application>()).exportText()
 
-    fun summaryLines(): List<String> {
-        val app = getApplication<Application>()
-        val snapshot = _snapshot.value
-        val lines = mutableListOf<String>()
-        if (snapshot.hasBase) {
-            lines.add(app.getString(R.string.base_summary, snapshot.items.size, snapshot.sourceName, snapshot.targetName))
-        } else {
-            lines.add(app.getString(R.string.base_absent))
-        }
-        if (_lastSyncAt.value > 0) {
-            val time = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(_lastSyncAt.value))
-            lines.add(app.getString(R.string.last_sync_at, time))
-        }
-        lines.addAll(store.lastSyncLines())
-        return lines
-    }
+    fun summaryLines(): List<String> =
+        renderer.summary(_snapshot.value, _lastSyncAt.value, store.lastSyncLines())
 
     /**
      * Пишет операцию в файловый журнал за 3 суток: время, тип П/О/С, склады, код и количество.
      * Для перемещения склады берутся из маршрута снимка, для прихода/списания — склад-источник
      * (так же, как приложение считает офлайн-остатки).
      */
-    private fun logOperation(entry: JournalEntry, event: OperationEvent, quantity: Double = entry.quantity) {
+    override fun logOperation(entry: JournalEntry, event: OperationEvent, quantity: Double) {
         val snapshot = _snapshot.value
         val from = when (entry.docType) {
             DocumentType.MOVE, DocumentType.LOSS -> snapshot.sourceName
@@ -730,6 +537,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    // ------------------------------------------------------------ SyncHost
+
+    override val currentSettings: Settings get() = settings
+    override val currentSnapshot: OfflineSnapshot get() = _snapshot.value
+    override val currentDocs: Map<DocumentType, DocInfo> get() = _docs.value
+    override val lastSyncAt: Long get() = _lastSyncAt.value
+
+    override fun saveDocs(docs: Map<DocumentType, DocInfo>) {
+        _docs.value = docs
+        store.saveDocs(docs.values)
+    }
+
+    override fun setStatus(text: String) {
+        _status.value = text
+    }
+
+    override fun setResult(view: ResultView) {
+        _result.value = view
+    }
+
+    override fun sound(sound: Sound) {
+        _sounds.trySend(sound)
+    }
+
+    override fun saveLastSync(at: Long, lines: List<String>) {
+        store.saveLastSync(at, lines)
+    }
+
     private fun repository(): DocumentRepository? {
         val current = settings
         if (!current.hasCredentials) {
@@ -739,67 +574,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return DocumentRepository(ApiFactory.create(current.login, current.password, ::onNetworkLine))
     }
 
-    private suspend fun resolveDoc(type: DocumentType, repo: DocumentRepository, required: Boolean): DocInfo? {
-        _docs.value[type]?.let { return it }
-        val number = settings.documentNumber(type)
-        if (number.isBlank()) {
-            if (required) {
-                fail(getApplication<Application>().getString(R.string.error_document_missing, documentTitle(type)))
-            }
-            return null
-        }
-        val doc = repo.findDocument(type, number)
-        val docs = _docs.value + (type to doc)
-        _docs.value = docs
-        store.saveDocs(docs.values)
-        return doc
-    }
-
-    private fun save(snapshot: OfflineSnapshot) {
+    override fun save(snapshot: OfflineSnapshot) {
         _snapshot.value = snapshot
         store.save(snapshot)
     }
 
-    private fun stampSync() {
+    override fun stampSync() {
         _lastSyncAt.value = System.currentTimeMillis()
     }
 
     private fun refreshResult() {
-        val snapshot = _snapshot.value
-        val app = getApplication<Application>()
-        _result.value = when {
-            !snapshot.hasBase -> ResultView(
-                title = app.getString(R.string.result_no_base),
-                detail = app.getString(R.string.result_no_base_detail),
-                highlight = Highlight.NONE,
-            )
-            else -> ResultView(
-                title = app.getString(R.string.result_idle),
-                detail = app.getString(R.string.result_idle_detail, snapshot.items.size),
-                highlight = Highlight.NONE,
-            )
-        }
+        _result.value = renderer.idle(_snapshot.value)
     }
 
-    private fun documentTitle(type: DocumentType): String =
-        getApplication<Application>().getString(
-            when (type) {
-                DocumentType.MOVE -> R.string.doc_move
-                DocumentType.SUPPLY -> R.string.doc_supply
-                DocumentType.LOSS -> R.string.doc_loss
-            }
-        )
-
-    private fun info(message: String) {
+    override fun info(message: String) {
         _result.value = ResultView(title = message, highlight = Highlight.NONE)
     }
 
-    private fun fail(message: String) {
+    override fun fail(message: String) {
         _result.value = ResultView(title = message, highlight = Highlight.ERROR)
         _sounds.trySend(Sound.ERROR)
     }
 
-    private fun failTask(e: Exception) {
+    override fun failTask(e: Exception) {
         val message = (e as? ApiException)?.message
             ?: e.message
             ?: e::class.java.simpleName
@@ -821,10 +618,5 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     .also { sharedInstance = it }
             }
 
-        private const val DEDUP_MS = 1200L
-        private const val EPSILON = 1e-9
-        private const val MAX_NETWORK_LINE = 80
-        private const val MAX_NETWORK_LINES = 12
-        private const val NETWORK_LOG_VISIBLE = 5
     }
 }

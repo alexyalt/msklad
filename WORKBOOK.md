@@ -443,3 +443,19 @@
   `dialog_stock_search` подключён в `MainActivity`, тест-файл объединён.
 
 Осталось: прогон CI, слияние в `main`, тег `v1.11.0`, релиз «Версия 1.11.0» с APK из артефакта.
+
+## 1.11.0 — этап 3: экран без сканера (2026-12-17 19:12 UTC)
+
+Ветка `feat/1.11.0-stock-search`, PR #10. Коммиты `7984dc0` (остатки) и `(этот)` (экран).
+
+- Отрицательные остатки справочника: `DocumentRepository.loadStockDirectory` отдаёт в карточку товара только `stores > EPSILON`
+  (коммит `7984dc0`); тест `StockDirectoryTest` — «отрицательный остаток не попадает в карточку товара». Всего тестов — 183.
+- Сканер (камера) по умолчанию выключен: `MainViewModel._scannerOn = MutableStateFlow(false)`; `previewView` в разметке изначально `gone`.
+- `activity_main.xml`: `cameraFrame` — `layout_height="wrap_content"` без чёрного фона; `previewView` — `190dp`, `@color/black`, `gone`;
+  `cameraHint` и строка `scanner_is_off` удалены. При выключенном сканере в кадре остаётся только кнопка «Вкл.» (52dp вместо 190dp):
+  остальные блоки поднимаются вверх, журнал (`weight=1`) растёт на освободившееся место.
+- `MainActivity.updateCamera`: `previewView` прячется `GONE` (было `INVISIBLE`); `scannerWasOn` стартует с `false`, чтобы при запуске
+  с выключенным сканером не выдёргивать клавиатуру.
+- `strings.xml`: `scanner_on` = «Вкл.», `scanner_off` = «Выкл.» (были перепутаны значения); кнопка показывает действие:
+  выкл. → «Вкл.», вкл. → «Выкл.». `scanner_on` же стоит текстом кнопки по умолчанию в разметке.
+- Изменены: `MainActivity.kt`, `MainViewModel.kt`, `activity_main.xml`, `strings.xml`, `WORKBOOK.md`. UI-тестов нет — проверка в CI сборкой.

@@ -73,7 +73,7 @@ class MainActivity : AppCompatActivity() {
 
     private var cameraProvider: ProcessCameraProvider? = null
     private var cameraActive = false
-    private var scannerWasOn = true
+    private var scannerWasOn = false
     private var snapshot: OfflineSnapshot = OfflineSnapshot()
     private var docs: Map<DocumentType, ru.msklad.scanner.data.DocInfo> = emptyMap()
 
@@ -241,8 +241,9 @@ class MainActivity : AppCompatActivity() {
     private fun updateCamera() {
         val scannerOn = viewModel.scannerOn.value
         binding.scannerToggle.setText(if (scannerOn) R.string.scanner_off else R.string.scanner_on)
-        binding.cameraHint.visibility = if (scannerOn) View.GONE else View.VISIBLE
-        binding.previewView.visibility = if (scannerOn) View.VISIBLE else View.INVISIBLE
+        // Кадр камеры — wrap_content: off прячет превью (190dp) и оставляет только кнопку «Вкл.»;
+        // остальные блоки поднимаются на освободившееся место, журнал (weight=1) растёт.
+        binding.previewView.visibility = if (scannerOn) View.VISIBLE else View.GONE
 
         if (!scannerOn) {
             cameraProvider?.unbindAll()

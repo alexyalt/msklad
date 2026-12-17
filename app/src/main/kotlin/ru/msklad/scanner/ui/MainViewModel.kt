@@ -89,7 +89,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _status = MutableStateFlow("")
     val status: StateFlow<String> = _status
 
-    private val _scannerOn = MutableStateFlow(true)
+    /** Сканер (камера) по умолчанию выключен: на экране только кнопка «Вкл.», журнал занимает весь остаток. */
+    private val _scannerOn = MutableStateFlow(false)
     val scannerOn: StateFlow<Boolean> = _scannerOn
 
     /**

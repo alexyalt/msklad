@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -576,6 +577,7 @@ class MainActivity : AppCompatActivity() {
         private val onMinus: (Long) -> Unit,
         private val onPlus: (Long) -> Unit,
         private val onDelete: (Long) -> Unit,
+        private val onLongClick: (JournalEntry) -> Unit,
     ) : RecyclerView.Adapter<JournalAdapter.Holder>() {
 
         private var entries: List<JournalEntry> = emptyList()

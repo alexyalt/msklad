@@ -553,3 +553,22 @@ sha256 APK `af188288…779dac` (29 997 196 байт) совпал с digest ас
 
 После релиза удалены ветки `feat/1.11.0-stock-search` и `feat/1.10.0-offline-fixes` (локально и в origin);
 в репозитории осталась одна ветка `main`.
+
+## Подготовка к рефакторингу 1.13.0 (2026-12-17)
+
+Ветка `refactor/1.13.0-structure` от `main` (ff210c1, CI — success). **Рефакторинг ещё не начат**:
+код приложения не менялся, версия осталась 1.12.0 / 24.
+
+Что лежит в ветке:
+- `docs/REFACTORING.md` — план рефакторинга 1.13.0: зачем, принципы, инварианты (формат базы schema 3,
+  `StockDirectory.SCHEMA = 2`, порядок оприходование → списание → перемещение, PUT `positions/{id}`,
+  формат `operations.log` и выгрузки журнала, ключи настроек), этапы 0–7, критерии готовности,
+  ручной чек-лист на устройстве, список того, чего сознательно не делаем.
+- `app/src/test/kotlin/ru/msklad/scanner/refactor/` — 7 файлов контрактных тестов (39 @Test) на ранее
+  не покрытые чистые модули: `formatQuantity`/`withUom`, `api/Json.kt`, `OfflineExport`, `Settings`,
+  `PrintServerAddress.parse`, `DocumentType.apiName`/`journalLetter`, `normalizeCode`; там же README.
+  Эти тесты — страховочная сетка: в рефакторинге они не меняются и должны остаться зелёными.
+
+Почему рефакторинг нужен, но точечный: `MainViewModel` (830 строк), `MainActivity` (766),
+`DocumentRepository` (698) смешивают ответственности; три ViewModel сами создают `SettingsStore`
+и `DocumentRepository(ApiFactory.create(...))`. Архитектуру и зависимости не переписываем.

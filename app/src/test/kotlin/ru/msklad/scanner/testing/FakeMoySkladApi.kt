@@ -154,12 +154,19 @@ class FakeMoySkladApi : MoySkladApi {
             throw HttpException(Response.error<JsonObject>(code, "Ошибка фильтрации".toResponseBody()))
         }
         val all = cardRows[type] ?: notStubbed("documents")
-        val ids = filter.removePrefix("id=").split(';').filter { it.isNotBlank() }.toSet()
-        val filtered = if (filter.startsWith("id=")) {
-            all.filter { cardId(it) in ids }
-        } else {
-            all
-        }
+        // Как настоящий сервер: фильтр — условия через `;`, в каждом условии обязателен оператор
+        // (`id=<uuid>`). Голый UUID после `;` — 412 «отсутствует оператор».
+        val ids = filter.split(';').filter { it.isNotBlank() }.map { condition ->
+            val eq = condition.indexOf('=')
+            if (eq <= 0) throw HttpException(
+                Response.error<JsonObject>(
+                    412,
+                    "Ошибка фильтрации. Ошибка разбора фильтра: «$condition» — отсутствует оператор".toResponseBody(),
+                ),
+            )
+            condition.substring(eq + 1)
+        }.toSet()
+        val filtered = all.filter { cardId(it) in ids }
         return page(filtered, 0, limit)
     }
 

@@ -20,7 +20,7 @@ data class StockItem(
     val uom: String = "",
     /** Тип сущности для meta-ссылки: product, variant, consignment. */
     val metaType: String = "product",
-    /** Остаток по складам: href склада → количество. Склады с нулевым остатком не хранятся. */
+    /** Остаток по складам: href склада → количество. Склады с нулевым и отрицательным остатком не хранятся. */
     val stores: Map<String, Double> = emptyMap(),
 ) {
     val barcode: String get() = barcodes.firstOrNull().orEmpty()

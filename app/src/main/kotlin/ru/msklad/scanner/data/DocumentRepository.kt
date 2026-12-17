@@ -250,7 +250,8 @@ class DocumentRepository(private val api: MoySkladApi) {
                     barcodes = cardBarcodes(row),
                     uom = uomName(row.obj("uom")),
                     metaType = row.metaType() ?: metaTypes[href] ?: "product",
-                    stores = quantities[href].orEmpty(),
+                    // Отрицательные остатки (перепродажи) в карточку не попадают: только что есть на складе.
+                    stores = quantities[href].orEmpty().filterValues { it > EPSILON },
                 )
             }
             offset += rows.size

@@ -23,6 +23,10 @@ import ru.msklad.scanner.data.LineState
 import ru.msklad.scanner.data.OfflineExport
 import ru.msklad.scanner.data.OfflineItem
 import ru.msklad.scanner.data.OfflineSnapshot
+import ru.msklad.scanner.data.OperationEvent
+import ru.msklad.scanner.data.OperationLog
+import ru.msklad.scanner.data.OperationRecord
+import ru.msklad.scanner.data.operationLog
 import ru.msklad.scanner.data.offlineStore
 import ru.msklad.scanner.data.Settings
 import ru.msklad.scanner.data.SettingsStore
@@ -56,6 +60,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val settingsStore = SettingsStore(app)
     private val store = offlineStore(app)
+    private val opLog: OperationLog = operationLog(app)
     private var settings: Settings = settingsStore.load()
 
     private val _snapshot = MutableStateFlow(store.load())
@@ -236,6 +241,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
         val updated = snapshot.addEntry(entry)
         save(updated)
+        logOperation(entry, OperationEvent.SCAN)
 
         val shownCode = product.code.ifBlank { code }
         val detail = when (type) {
@@ -297,6 +303,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         save(snapshot.replaceEntry(entry.copy(quantity = quantity, state = LineState.QUEUED, error = "")))
+        logOperation(entry, OperationEvent.ADJUST, delta)
         refreshResult()
     }
 
@@ -305,6 +312,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val snapshot = _snapshot.value
         val entry = snapshot.entry(seq) ?: return
         save(snapshot.withoutEntry(seq))
+        logOperation(entry, OperationEvent.REMOVE, -entry.quantity)
         val app = getApplication<Application>()
         _result.value = ResultView(
             title = app.getString(R.string.removed_title, entry.name),
@@ -318,6 +326,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val snapshot = _snapshot.value
         if (snapshot.entries.isEmpty()) return
         save(snapshot.withEntries(emptyList()))
+        for (entry in snapshot.entries) {
+            logOperation(entry, OperationEvent.REMOVE, -entry.quantity)
+        }
         val app = getApplication<Application>()
         _result.value = ResultView(
             title = app.getString(R.string.journal_cleared),
@@ -479,6 +490,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             snapshot = snapshot.baked(entry)
         }
         val failedSeq = outcome.failed.associateBy { it.entry.seq }
+        val previous = _snapshot.value.entries.associateBy { it.seq }
         snapshot = snapshot.withEntries(
             snapshot.entries.map { entry ->
                 val failure = failedSeq[entry.seq]
@@ -490,6 +502,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
         save(snapshot)
         stampSync()
+        for (failure in outcome.failed) {
+            val before = previous[failure.entry.seq]
+            if (before?.state != LineState.ERROR || before.error != failure.reason) {
+                logOperation(failure.entry, OperationEvent.FAIL)
+            }
+        }
 
         val lines = mutableListOf<String>()
         if (outcome.confirmed.isNotEmpty()) {
@@ -526,6 +544,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val seqs = sent.map { it.seq }.toSet()
         val snapshot = _snapshot.value
         val now = System.currentTimeMillis()
+        val newlySent = snapshot.entries.filter { it.seq in seqs && it.state != LineState.SENT }
         save(
             snapshot.withEntries(
                 snapshot.entries.map { entry ->
@@ -533,11 +552,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
             )
         )
+        for (entry in newlySent) logOperation(entry, OperationEvent.SENT)
     }
 
     // ------------------------------------------------------------ служебное
 
     fun exportText(): String = OfflineExport.text(_snapshot.value.entries)
+
+    fun exportOperationLog(): String = operationLog(getApplication<Application>()).exportText()
 
     fun summaryLines(): List<String> {
         val app = getApplication<Application>()
@@ -554,6 +576,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         lines.addAll(store.lastSyncLines())
         return lines
+    }
+
+    /**
+     * Пишет операцию в файловый журнал за 3 суток: время, тип П/О/С, склады, код и количество.
+     * Для перемещения склады берутся из маршрута снимка, для прихода/списания — склад-источник
+     * (так же, как приложение считает офлайн-остатки).
+     */
+    private fun logOperation(entry: JournalEntry, event: OperationEvent, quantity: Double = entry.quantity) {
+        val snapshot = _snapshot.value
+        val from = when (entry.docType) {
+            DocumentType.MOVE, DocumentType.LOSS -> snapshot.sourceName
+            DocumentType.SUPPLY -> ""
+        }
+        val to = when (entry.docType) {
+            DocumentType.MOVE -> snapshot.targetName
+            DocumentType.SUPPLY -> snapshot.sourceName
+            DocumentType.LOSS -> ""
+        }
+        opLog.append(
+            OperationRecord(
+                at = System.currentTimeMillis(),
+                type = entry.docType,
+                from = from,
+                to = to,
+                code = entry.code,
+                quantity = quantity,
+                event = event,
+            )
+        )
     }
 
     private fun repository(): DocumentRepository? {

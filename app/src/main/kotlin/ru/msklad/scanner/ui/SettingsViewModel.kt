@@ -15,6 +15,7 @@ import ru.msklad.scanner.data.DocInfo
 import ru.msklad.scanner.data.DocumentRepository
 import ru.msklad.scanner.data.DocumentType
 import ru.msklad.scanner.data.offlineStore
+import ru.msklad.scanner.data.operationLog
 import ru.msklad.scanner.data.Settings
 import ru.msklad.scanner.data.SettingsStore
 import java.text.SimpleDateFormat
@@ -37,6 +38,9 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     val started = _started.receiveAsFlow()
 
     fun savedSettings() = store.load()
+
+    /** Текст журнала операций за 3 суток для сохранения пользователем. */
+    fun exportOperationLog(): String = operationLog(getApplication<Application>()).exportText()
 
     /**
      * Результат последней синхронизации офлайн-режима (запускается переключателем на экране

@@ -117,6 +117,11 @@
     <string name="error_required">Обязательное поле</string>
     <string name="error_batch">Пакет — целое число от 1 до 500</string>
     <string name="settings_status">Состояние</string>
+    <string name="operation_log_title">Журнал сканирований и отправок</string>
+    <string name="operation_log_helper">Хранится 3 суток: время, тип операции, склады, код товара и количество.</string>
+    <string name="download_log">Скачать лог</string>
+    <string name="log_saved">Лог сохранён</string>
+    <string name="log_save_error">Не удалось сохранить лог: %1$s</string>
     <string name="version_label">Версия %1$s</string>
     <string name="reset_base">Очистить локальную базу и журнал</string>
     <string name="reset_confirm">Удалить локальную базу и журнал? Неотправленные строки будут потеряны.</string>

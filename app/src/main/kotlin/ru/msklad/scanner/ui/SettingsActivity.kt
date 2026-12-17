@@ -2,21 +2,45 @@ package ru.msklad.scanner.ui
 
 import android.os.Bundle
 import android.view.View
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.launch
 import ru.msklad.scanner.R
 import ru.msklad.scanner.data.PrintServerAddress
 import ru.msklad.scanner.data.Settings
 import ru.msklad.scanner.data.SettingsStore
 import ru.msklad.scanner.databinding.ActivitySettingsBinding
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class SettingsActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySettingsBinding
     private val viewModel: SettingsViewModel by viewModels()
+
+    /** Сохранение лога через системный выбор файла: без разрешений на хранилище. */
+    private val createLogDocument =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+            if (uri == null) return@registerForActivityResult
+            runCatching {
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(viewModel.exportOperationLog().toByteArray(Charsets.UTF_8))
+                } ?: error("не удалось открыть файл для записи")
+            }.onSuccess {
+                Snackbar.make(binding.root, R.string.log_saved, Snackbar.LENGTH_LONG).show()
+            }.onFailure { e ->
+                Snackbar.make(
+                    binding.root,
+                    getString(R.string.log_save_error, e.message ?: e::class.java.simpleName),
+                    Snackbar.LENGTH_LONG,
+                ).show()
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,6 +60,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.versionText.text =
             getString(R.string.app_version, packageManager.getPackageInfo(packageName, 0).versionName)
         binding.startButton.setOnClickListener { collectSettings()?.let(viewModel::start) }
+        binding.downloadLogButton.setOnClickListener { createLogDocument.launch(logFileName()) }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -48,6 +73,9 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
     }
+
+    private fun logFileName(): String =
+        "msklad-log-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.getDefault()).format(Date()) + ".txt"
 
     private fun render(state: SettingsState) {
         binding.progress.visibility = if (state.loading) View.VISIBLE else View.GONE

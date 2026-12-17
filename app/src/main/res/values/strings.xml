@@ -21,6 +21,8 @@
     <string name="store_arrow">→</string>
     <string name="code_hint">Код, штрихкод или название</string>
     <string name="quantity_hint">Кол-во</string>
+    <string name="quantity_minus">−</string>
+    <string name="quantity_plus">+</string>
     <string name="submit_button">ВВОД</string>
     <string name="scanner_on">Выкл.</string>
     <string name="scanner_off">Вкл.</string>

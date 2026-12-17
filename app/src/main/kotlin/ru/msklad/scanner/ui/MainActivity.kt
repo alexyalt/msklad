@@ -34,7 +34,9 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import kotlinx.coroutines.launch
 import ru.msklad.scanner.R
+import ru.msklad.scanner.data.CodeInput
 import ru.msklad.scanner.data.DocumentType
+import ru.msklad.scanner.data.formatQuantity
 import ru.msklad.scanner.data.JournalEntry
 import ru.msklad.scanner.data.LineState
 import ru.msklad.scanner.data.OfflineItem
@@ -107,6 +109,8 @@ class MainActivity : AppCompatActivity() {
         binding.sourceStoreText.setOnClickListener { showStoreItems(onTarget = false) }
         binding.targetStoreText.setOnClickListener { showStoreItems(onTarget = true) }
         binding.submitButton.setOnClickListener { submitManual() }
+        binding.quantityMinus.setOnClickListener { stepQuantity(-1.0) }
+        binding.quantityPlus.setOnClickListener { stepQuantity(1.0) }
         binding.loadBaseButton.setOnClickListener { viewModel.loadBase() }
         binding.sendButton.setOnClickListener { viewModel.sync() }
         binding.checkButton.setOnClickListener { viewModel.checkDelivery() }
@@ -328,7 +332,7 @@ class MainActivity : AppCompatActivity() {
 
         val adapter = StoreItemAdapter(onTarget) { item ->
             dialog.dismiss()
-            pickCode(item)
+            pickCode(item, onTarget)
         }
         dialogBinding.storeItemList.layoutManager = LinearLayoutManager(this)
         dialogBinding.storeItemList.adapter = adapter
@@ -347,12 +351,24 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    /** Выбранная позиция: код в поле ввода, курсор сразу в количество. */
-    private fun pickCode(item: OfflineItem) {
+    /**
+     * Выбранная позиция: код в поле ввода, а в количество — остаток на выбранном складе.
+     * Остаток можно сразу поправить кнопками −/+.
+     */
+    private fun pickCode(item: OfflineItem, onTarget: Boolean) {
         binding.codeEdit.setText(item.code.ifBlank { item.name })
-        binding.quantityEdit.setText("")
+        binding.quantityEdit.setText(formatQuantity(StorePicker.quantity(item, onTarget)))
         binding.quantityEdit.requestFocus()
+        binding.quantityEdit.setSelection(binding.quantityEdit.text?.length ?: 0)
         showKeyboard(binding.quantityEdit)
+    }
+
+    /** Кнопки −/+ рядом с полем количества: шаг 1, не ниже нуля. */
+    private fun stepQuantity(delta: Double) {
+        val current = CodeInput.parseQuantity(binding.quantityEdit.text?.toString().orEmpty(), fallback = 0.0) ?: 0.0
+        val next = (current + delta).coerceAtLeast(0.0)
+        binding.quantityEdit.setText(formatQuantity(next))
+        binding.quantityEdit.setSelection(binding.quantityEdit.text?.length ?: 0)
     }
 
     /** Режим ручного ввода: фокус в код и цифровая клавиатура, как при вводе количества. */

@@ -224,11 +224,26 @@
             android:autofillHints=""
             android:importantForAutofill="no" />
 
-        <EditText
-            android:id="@+id/quantityEdit"
-            android:layout_width="68dp"
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/quantityMinus"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="40dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="0dp"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:text="@string/quantity_minus"
+            android:textSize="20sp" />
+
+        <EditText
+            android:id="@+id/quantityEdit"
+            android:layout_width="60dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="2dp"
+            android:gravity="center"
             android:hint="@string/quantity_hint"
             android:imeOptions="actionDone"
             android:inputType="numberDecimal"
@@ -237,6 +252,20 @@
             android:textSize="16sp"
             android:autofillHints=""
             android:importantForAutofill="no" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/quantityPlus"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="40dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="2dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="0dp"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            android:text="@string/quantity_plus"
+            android:textSize="20sp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/submitButton"

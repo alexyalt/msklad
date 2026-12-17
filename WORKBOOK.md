@@ -394,3 +394,13 @@
 
 Проверка: локально Gradle и Android SDK в песочнице не запускались (запрещено условиями сессии).
 Тесты и `assembleDebug` — в GitHub Actions.
+
+## Релиз 1.10.1 (2026-12-17)
+
+Опубликовано: тег `v1.10.1` на `fb78fe4`, релиз «Версия 1.10.1» с `msklad-1.10.1-debug.apk` — APK из артефакта
+`msklad-debug-apk` зелёной сборки `fb78fe4` (`testDebugUnitTest`, 166 тестов, + `assembleDebug`). versionName / versionCode
+1.10.1 / 20 сверены по манифесту APK (pyaxmlparser), sha256 APK `acf490cf…7db54` совпал с digest ассета.
+
+Первый прогон CI после переноса пунктов 5–7 падал на `compileDebugKotlin`: `JournalAdapter` не принимал `onLongClick`,
+не был импортирован `HapticFeedbackConstants` — правка не попала в коммит `bb138eb`. Исправлено в `fb78fe4`
+(2 строки), прогон зелёный, после него и поставлен тег. Урок: после правки файла сверять `git diff` до пуша.

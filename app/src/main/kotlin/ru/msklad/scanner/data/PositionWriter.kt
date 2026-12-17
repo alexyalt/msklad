@@ -1,0 +1,187 @@
+package ru.msklad.scanner.data
+
+import com.google.gson.JsonObject
+import kotlinx.coroutines.delay
+import ru.msklad.scanner.api.ApiException
+import ru.msklad.scanner.api.MoySkladApi
+import ru.msklad.scanner.api.abortsBatch
+import ru.msklad.scanner.api.apiCall
+import ru.msklad.scanner.api.isRateLimited
+import ru.msklad.scanner.api.obj
+import ru.msklad.scanner.api.rows
+import ru.msklad.scanner.api.str
+
+/**
+ * Позиции документа: чтение постранично, сводка количеств и адресная запись (`PUT .../positions/{id}`
+ * для существующей строки, `POST` для новой). Вынесено из `DocumentRepository` (1.13.0);
+ * тела методов не менялись.
+ */
+internal class PositionWriter(private val api: MoySkladApi) {
+
+    suspend fun positions(type: DocumentType, id: String): List<JsonObject> = apiCall {
+        val result = mutableListOf<JsonObject>()
+        var offset = 0
+        while (true) {
+            val rows = api.positions(type.apiName, id, offset = offset, limit = PAGE_LIMIT).rows()
+            result.addAll(rows)
+            if (rows.size < PAGE_LIMIT) break
+            offset += PAGE_LIMIT
+            if (offset >= MAX_PAGES * PAGE_LIMIT) break
+        }
+        result
+    }
+
+    /** Количества по товарам: сумма по всем строкам документа. */
+    fun quantities(positions: List<JsonObject>): Map<String, Double> {
+        val result = HashMap<String, Double>(positions.size)
+        for (position in positions) {
+            val href = position.obj("assortment")?.href() ?: continue
+            val qty = position.get("quantity")?.asDouble ?: 0.0
+            result[href] = (result[href] ?: 0.0) + qty
+        }
+        return result
+    }
+
+    /**
+     * Записывает пачку целевых количеств: по одному запросу на товар, адресно в его позицию.
+     *
+     * Почему не пачкой. PATCH в API 1.2 нет (405/1039), а `PUT` всего документа заменяет набор
+     * позиций целиком и стирает то, что успели добавить из веб-интерфейса или со второго ТСД.
+     * Поэтому существующая позиция обновляется `PUT entity/{type}/{id}/positions/{positionId}`
+     * с телом `{"quantity": N}`, а товар, которого в документе ещё нет, заводится через
+     * `POST entity/{type}/{id}/positions`. Меняется ровно одна строка — чужие правки целы.
+     *
+     * Количество абсолютное — сервер получает готовое значение, а не приращение, поэтому
+     * повторная отправка той же пачки не меняет результат: обрыв посреди пачки не удваивает
+     * количество, а досланное после перезапуска перезаписывает то же число.
+     *
+     * Цена: запрос на товар, а не на пачку. При лимите МойСклада 2 запроса в секунду пачка из
+     * 25 позиций идёт около 12 секунд, раньше на неё уходил один запрос. Без адресной записи
+     * строки вообще не доезжают до документа, так что выбора нет.
+     *
+     * Несколько строк одного товара. Обновить их пачкой нельзя — у каждой свой `id`. Целевое
+     * количество раскладывается так: в первую строку идёт `цель − то, что лежит в остальных`
+     * (они остаются нетронутыми), и в сумме документ даёт ровно цель. Так срабатывает правка
+     * документа с компьютера: добавили туда тот же товар отдельной строкой — приложение
+     * допишет своё в первую, а не заведёт третью.
+     *
+     * Возвращает товары, которые сервер не записал: `duplicates` — строк несколько и цель
+     * меньше остальных, `failures` — отказ сервера с причиной. Их строки журнала остаются
+     * открытыми, остальные товары пачки пишутся дальше.
+     */
+    suspend fun putPositions(
+        type: DocumentType,
+        id: String,
+        existing: List<JsonObject>,
+        targets: Map<String, Double>,
+        metaTypes: Map<String, String>,
+    ): WriteReport {
+        val byHref = existing.groupBy { position -> position.obj("assortment")?.href() ?: "" }
+        val duplicates = HashSet<String>()
+        val failures = LinkedHashMap<String, String>()
+
+        for ((href, target) in targets) {
+            val rows = byHref[href].orEmpty()
+            val quantity = amountFor(rows, target)
+            if (quantity <= 0.0) {
+                duplicates.add(href)
+                continue
+            }
+            try {
+                val positionId = rows.firstOrNull()?.str("id")
+                val response = apiCall {
+                    if (positionId != null) {
+                        api.updatePosition(type.apiName, id, positionId, quantityBody(quantity))
+                    } else {
+                        api.addPosition(
+                            type.apiName,
+                            id,
+                            newPositionBody(href, metaTypes[href] ?: "product", quantity),
+                        )
+                    }
+                }
+                // 200 с errors внутри — не успех: иначе строка уйдёт в «отправлено» и разбирательство
+                // отложится до сверки в конце.
+                errorMessageOf(response)?.let { message -> throw ApiException(message) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Нет связи, лимит частоты, отказ в доступе — это не про товар, продолжать нельзя.
+                if (e.abortsBatch || e.isRateLimited) throw e
+                // Отказ по конкретному товару: остальные товары пачки пишем дальше.
+                failures[href] = reasonOf(e)
+            }
+        }
+        return WriteReport(duplicates, failures)
+    }
+
+    /** Проверка доставки: читает документ заново и возвращает фактические количества. */
+    suspend fun deliveredQuantities(type: DocumentType, id: String): Map<String, Double> =
+        quantities(positions(type, id))
+
+    /**
+     * Сколько записать в первую строку товара, чтобы в документе в сумме получилось [target].
+     *
+     * Одна строка — это и есть целевое количество. Несколько — остальные останутся как есть,
+     * поэтому из цели вычитается всё, что лежит в них, начиная со второй строки.
+     */
+    private fun amountFor(rows: List<JsonObject>, target: Double): Double {
+        if (rows.size <= 1) return target
+        return target - rows.drop(1).sumOf { position ->
+            position.get("quantity")?.asDouble ?: 0.0
+        }
+    }
+
+    /** Meta-ссылка на новый товар для позиции документа. */
+    private fun assortmentLink(href: String, metaType: String): JsonObject =
+        JsonObject().apply {
+            add(
+                "meta",
+                JsonObject().apply {
+                    addProperty("href", href)
+                    addProperty("type", metaType)
+                    addProperty("mediaType", "application/json")
+                }
+            )
+        }
+
+    /** Тело адресной записи: сервер получает абсолютное количество, а не приращение. */
+    private fun quantityBody(quantity: Double): JsonObject =
+        JsonObject().apply { addProperty("quantity", quantity) }
+
+    /** Тело новой позиции: товар, которого в документе ещё нет, и количество. */
+    private fun newPositionBody(href: String, metaType: String, quantity: Double): JsonObject =
+        JsonObject().apply {
+            add("assortment", assortmentLink(href, metaType))
+            addProperty("quantity", quantity)
+        }
+
+    /** Причина отказа по конкретному товару — так, как её увидит кладовщик в красной строке. */
+    private fun reasonOf(e: Exception): String =
+        (e as? ApiException)?.message ?: e.message ?: e::class.java.simpleName
+
+    /** Первое сообщение из `errors` ответа МойСклад, если оно там есть. */
+    private fun errorMessageOf(response: JsonObject): String? {
+        val errors = response.get("errors") ?: return null
+        if (!errors.isJsonArray) return null
+        val first = errors.asJsonArray.firstOrNull() ?: return null
+        val message = first.takeIf { it.isJsonObject }?.asJsonObject?.str("error")
+        return message?.takeIf { it.isNotBlank() }
+    }
+
+    /** Запрос с повтором на лимит частоты: 429 не должен терять пакет. */
+    suspend fun <T> withRateLimitRetry(attempts: Int = RATE_LIMIT_RETRIES, block: suspend () -> T): T {
+        var attempt = 0
+        while (true) {
+            try {
+                return block()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!e.isRateLimited || attempt >= attempts) throw e
+                attempt++
+                delay(RATE_LIMIT_PAUSE_MS * attempt)
+            }
+        }
+    }
+}

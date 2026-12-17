@@ -20,6 +20,7 @@
     <string name="main_subtitle_count">· %1$d товаров</string>
     <string name="store_arrow">→</string>
     <string name="code_hint">Код, штрихкод или название</string>
+    <string name="clear_code">Очистить код</string>
     <string name="quantity_hint">Кол-во</string>
     <string name="quantity_minus">−</string>
     <string name="quantity_plus">+</string>

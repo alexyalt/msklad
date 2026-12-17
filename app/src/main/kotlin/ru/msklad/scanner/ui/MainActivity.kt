@@ -129,6 +129,20 @@ class MainActivity : AppCompatActivity() {
         binding.codeEdit.setOnEditorActionListener(submitOnDone)
         binding.quantityEdit.setOnEditorActionListener(submitOnDone)
 
+        // Крестик в конце поля кода: виден, когда в поле что-то есть; одно нажатие — поле пустое.
+        binding.codeClear.setOnClickListener {
+            binding.codeEdit.setText("")
+            binding.codeEdit.requestFocus()
+            showKeyboard(binding.codeEdit)
+        }
+        binding.codeEdit.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                binding.codeClear.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+            }
+        })
+
         binding.docToggle.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (isChecked) viewModel.setDocType(docFromButtonId(checkedId))
         }

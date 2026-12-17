@@ -210,19 +210,38 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <EditText
-            android:id="@+id/codeEdit"
+        <FrameLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:hint="@string/code_hint"
-            android:imeOptions="actionDone"
-            android:inputType="number"
-            android:maxLength="50"
-            android:singleLine="true"
-            android:textSize="16sp"
-            android:autofillHints=""
-            android:importantForAutofill="no" />
+            android:layout_weight="1">
+
+            <EditText
+                android:id="@+id/codeEdit"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="@string/code_hint"
+                android:imeOptions="actionDone"
+                android:inputType="number"
+                android:maxLength="50"
+                android:paddingEnd="36dp"
+                android:singleLine="true"
+                android:textSize="16sp"
+                android:autofillHints=""
+                android:importantForAutofill="no" />
+
+            <!-- Крестик в конце поля: одним нажатием стереть введённый код. -->
+            <ImageButton
+                android:id="@+id/codeClear"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_gravity="end|center_vertical"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/clear_code"
+                android:padding="8dp"
+                android:src="@drawable/ic_close"
+                android:tint="?attr/colorControlNormal"
+                android:visibility="gone" />
+        </FrameLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/quantityMinus"

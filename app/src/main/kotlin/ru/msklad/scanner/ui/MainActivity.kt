@@ -97,6 +97,7 @@ class MainActivity : AppCompatActivity() {
             onMinus = { viewModel.adjust(it, -1.0) },
             onPlus = { viewModel.adjust(it, 1.0) },
             onDelete = { viewModel.remove(it) },
+            onLongClick = { copyCodeToInput(it) },
         )
 
         binding.journalList.layoutManager = LinearLayoutManager(this)
@@ -363,6 +364,17 @@ class MainActivity : AppCompatActivity() {
         showKeyboard(binding.quantityEdit)
     }
 
+    /**
+     * Длинное нажатие на строку журнала: код из строки возвращается в поле ввода,
+     * чтобы тем же товаром можно было ввести ещё одну строку без ручного набора.
+     */
+    private fun copyCodeToInput(entry: JournalEntry) {
+        binding.codeEdit.setText(entry.code)
+        binding.codeEdit.setSelection(binding.codeEdit.text?.length ?: 0)
+        binding.codeEdit.requestFocus()
+        showKeyboard(binding.codeEdit)
+    }
+
     /** Кнопки −/+ рядом с полем количества: шаг 1, не ниже нуля. */
     private fun stepQuantity(delta: Double) {
         val current = CodeInput.parseQuantity(binding.quantityEdit.text?.toString().orEmpty(), fallback = 0.0) ?: 0.0
@@ -599,6 +611,12 @@ class MainActivity : AppCompatActivity() {
             b.minusButton.setOnClickListener { onMinus(entry.seq) }
             b.plusButton.setOnClickListener { onPlus(entry.seq) }
             b.deleteButton.setOnClickListener { onDelete(entry.seq) }
+            // Длинное нажатие на строку: код в поле ввода для повторного ввода.
+            b.root.setOnLongClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                onLongClick(entry)
+                true
+            }
         }
 
         /** Ошибку сервера показываем в строке: иначе причина отказа теряется при перезапуске. */

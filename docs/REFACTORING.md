@@ -1,8 +1,15 @@
 # Рефакторинг 1.13.0 — план подготовки
 
-Статус: **подготовка**. Ветка `refactor/1.13.0-structure`, рефакторинг ещё не начат.
-В ветке лежат только этот план, страховочные тесты (`app/src/test/kotlin/ru/msklad/scanner/refactor/`)
-и запись в `WORKBOOK.md`. Код приложения не менялся.
+Статус: **в работе**. Ветка `refactor/1.13.0-structure` (PR #11 → `main`), CI зелёный после каждого шага.
+
+- Этап 0 — сделан: план и 39 контрактных тестов (`app/src/test/kotlin/ru/msklad/scanner/refactor/`).
+- Этап 1 — сделан: `DocumentRepository` 698 → 62 строки (фасад), код разложен на `DocumentLocator`,
+  `BaseLoader`, `StockDirectoryLoader`, `PositionWriter`, `UomResolver`, `MoySkladJson`,
+  `MoySkladConstants`, `RepositoryReports` (коммит `6526ba8`).
+- Этап 2 — сделан (часть 2a): из `MainViewModel` вынесены `JournalEditor` + `ScanDedup`,
+  `NetworkFeed`, `ResultRenderer` + `UiText`, `SyncFlow` + `SyncHost`; добавлены 37 JVM-тестов
+  (`JournalEditorTest`, `NetworkFeedTest`, `ResultRendererTest`). `MainViewModel` 830 → 622 строки.
+  До цели ≤ 300 строк осталось вынести ввод/настройки и обвязку запуска сетевых сценариев (этап 2b).
 
 ## 1. Зачем и насколько это нужно
 

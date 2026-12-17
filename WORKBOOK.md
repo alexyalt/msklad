@@ -575,3 +575,34 @@ sha256 APK `af188288…779dac` (29 997 196 байт) совпал с digest ас
 
 PR #11 (`refactor/1.13.0-structure` → `main`), коммит `435944c`, CI — success (`testDebugUnitTest` + `assembleDebug`).
 Старые 186 тестов и 39 новых контрактных зелёные. Влитие в `main` — после решения пользователя.
+
+
+## Рефакторинг 1.13.0 — ход работ (ветка refactor/1.13.0-structure, PR #11)
+
+### Этап 1 — DocumentRepository развязан (коммит a755312 + 6526ba8, CI success)
+- `DocumentRepository.kt` 698 → 62 строки: фасад с прежним публичным API, делегирует в:
+  `DocumentLocator` (поиск/чтение документов, поиск товара для этикеток), `BaseLoader` (база остатков
+  двух складов + штрихкоды), `StockDirectoryLoader` (тяжёлый справочник), `PositionWriter`
+  (позиции, сводка количеств, `putPositions`, `deliveredQuantities`, `withRateLimitRetry`).
+- Общее вынесено в `UomResolver` (кэш `entity/uom`, один на репозиторий), `MoySkladJson` (`cardBarcodes`,
+  `barcodes`, `uuidOf`, `stockQuantity`, `StockRow`), `MoySkladConstants` (лимиты и поля), `RepositoryReports`
+  (`BaseLoad`, `PushReport`, `FailedLine`, `WriteReport`). Тела методов не менялись.
+- Первый прогон CI упал на двух недостающих импортах (`ApiException` в `BaseLoader`, `href` в
+  `PositionWriter`) — исправлено вторым коммитом, CI success. Старые тесты не менялись.
+
+### Этап 2 — MainViewModel (часть 2a; коммиты 5eed97d, затем фиксы, CI success)
+- `data/JournalEditor.kt`: `JournalEditor` (add, adjust → sealed `Adjust`, remove, clear, markSent →
+  `Marked`, fillLoss/applyFillLoss) и `ScanDedup` (окно 1200 мс). Чистые, без Android.
+- `ui/NetworkFeed.kt`: кольцевой буфер ленты запросов (80 символов, 12 строк, показ 5).
+- `ui/ResultRenderer.kt` + `UiText`: `idle`, `documentTitle`, `summary`, `outcome` (строки итога
+  синхронизации, `OutcomeView`), тексты и порядок строк прежние.
+- `ui/SyncFlow.kt` + `SyncHost`, `DirectoryLoad`: загрузка базы, справочника, отправка, проверка
+  доставки, `resolveDoc`, `apply`; корутины, `busy`, статус и `repository()` остались во ViewModel.
+- `MainViewModel` 830 → 622 строки, реализует `SyncHost`. Попутно исправлены две ошибки компиляции
+  (конфликт `lastSyncAt` с `StateFlow` → `currentLastSyncAt`; `failTask` снова private) и
+  экранирование `$` в плейсхолдерах теста `ResultRendererTest`.
+- Новые тесты (37): `JournalEditorTest` (19), `ResultRendererTest` (10), `NetworkFeedTest` (8).
+
+Осталось до конца этапа 2: вынести из `MainViewModel` ввод кодов (`onScanned`/`submit`/`add`/`find`),
+настройки (`settings`/`reload`/`setStockSearchEnabled`/`selectableTypes`) и обвязку запуска
+сетевых сценариев — цель ≤ 300 строк. Затем этапы 3–7 по плану.

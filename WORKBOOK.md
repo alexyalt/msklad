@@ -572,3 +572,6 @@ sha256 APK `af188288…779dac` (29 997 196 байт) совпал с digest ас
 Почему рефакторинг нужен, но точечный: `MainViewModel` (830 строк), `MainActivity` (766),
 `DocumentRepository` (698) смешивают ответственности; три ViewModel сами создают `SettingsStore`
 и `DocumentRepository(ApiFactory.create(...))`. Архитектуру и зависимости не переписываем.
+
+PR #11 (`refactor/1.13.0-structure` → `main`), коммит `435944c`, CI — success (`testDebugUnitTest` + `assembleDebug`).
+Старые 186 тестов и 39 новых контрактных зелёные. Влитие в `main` — после решения пользователя.

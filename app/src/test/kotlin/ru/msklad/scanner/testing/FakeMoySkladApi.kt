@@ -6,6 +6,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.HttpException
 import retrofit2.Response
 import ru.msklad.scanner.api.MoySkladApi
+import java.io.IOException
 import ru.msklad.scanner.api.obj
 import ru.msklad.scanner.api.str
 
@@ -55,8 +56,11 @@ class FakeMoySkladApi : MoySkladApi {
     /** Карточки товаров по типу сущности (`product`, `variant`) для пакетного чтения штрихкодов. */
     private val cardRows = mutableMapOf<String, MutableList<JsonObject>>()
 
-    /** Строки отчёта «Остатки по складам» (`report/stock/bystore`): позиция и `stockByStore[]`. */
-    private val byStoreRows = mutableListOf<JsonObject>()
+    /** Склады (`entity/store`): `meta.href`, `name`, `archived` — для справочника «остатки по складам». */
+    private val storeRows = mutableListOf<JsonObject>()
+
+    /** Сколько ближайших вызовов `stock()` упадут обрывом связи: проверка повтора страницы. */
+    var stockIoFailures: Int = 0
 
     /** Номенклатура постранично, как `entity/assortment`. */
     private val assortmentRows = mutableListOf<JsonObject>()
@@ -69,8 +73,18 @@ class FakeMoySkladApi : MoySkladApi {
         cardRows.getOrPut(type) { mutableListOf() } += card
     }
 
-    fun withByStoreRow(row: JsonObject): FakeMoySkladApi = apply {
-        byStoreRows += row
+    fun withStore(href: String, name: String, archived: Boolean = false): FakeMoySkladApi = apply {
+        storeRows += JsonObject().apply {
+            add(
+                "meta",
+                JsonObject().apply {
+                    addProperty("href", href)
+                    addProperty("type", "store")
+                },
+            )
+            addProperty("name", name)
+            addProperty("archived", archived)
+        }
     }
 
     fun withAssortmentRow(row: JsonObject): FakeMoySkladApi = apply {
@@ -195,14 +209,18 @@ class FakeMoySkladApi : MoySkladApi {
         limit: Int,
     ): JsonObject {
         val store = filter.removePrefix("store=")
+        if (stockIoFailures > 0) {
+            stockIoFailures--
+            throw IOException("обрыв связи")
+        }
         if (stockRows.isEmpty()) notStubbed("stock")
         val all = stockRows[store].orEmpty()
         return page(all, offset, limit)
     }
 
-    override suspend fun stockByStore(offset: Int, limit: Int): JsonObject {
-        if (byStoreRows.isEmpty()) notStubbed("stockByStore")
-        return page(byStoreRows, offset, limit)
+    override suspend fun stores(offset: Int, limit: Int): JsonObject {
+        if (storeRows.isEmpty()) notStubbed("stores")
+        return page(storeRows, offset, limit)
     }
 
     override suspend fun assortmentPage(offset: Int, limit: Int): JsonObject {

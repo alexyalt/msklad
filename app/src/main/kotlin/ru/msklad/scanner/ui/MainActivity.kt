@@ -240,9 +240,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateCamera() {
         val scannerOn = viewModel.scannerOn.value
-        binding.scannerToggle.setText(if (scannerOn) R.string.scanner_off else R.string.scanner_on)
-        // Кадр камеры — wrap_content: off прячет превью (190dp) и оставляет только кнопку «Вкл.»;
+        // Кнопка в строке П·О·С показывает действие: выкл. → камера («включить»), вкл. → перечёркнутая камера.
+        binding.scannerToggle.setImageResource(if (scannerOn) R.drawable.ic_camera_off else R.drawable.ic_camera)
+        binding.scannerToggle.contentDescription =
+            getString(if (scannerOn) R.string.scanner_turn_off else R.string.scanner_turn_on)
+        // Кадр камеры — wrap_content: off скрывает его целиком (превью 190dp);
         // остальные блоки поднимаются на освободившееся место, журнал (weight=1) растёт.
+        binding.cameraFrame.visibility = if (scannerOn) View.VISIBLE else View.GONE
         binding.previewView.visibility = if (scannerOn) View.VISIBLE else View.GONE
 
         if (!scannerOn) {

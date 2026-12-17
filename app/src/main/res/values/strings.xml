@@ -25,8 +25,9 @@
     <string name="quantity_minus">−</string>
     <string name="quantity_plus">+</string>
     <string name="submit_button">ВВОД</string>
-    <string name="scanner_on">Вкл.</string>
-    <string name="scanner_off">Выкл.</string>
+    <!-- Кнопка-иконка сканера в строке П·О·С: подпись — действие по нажатию. -->
+    <string name="scanner_turn_on">Включить сканер</string>
+    <string name="scanner_turn_off">Выключить сканер</string>
     <string name="camera_denied">Нет доступа к камере. Код можно ввести вручную.</string>
     <string name="camera_failed">Не удалось запустить камеру</string>
     <string name="load_base">Загрузить базу</string>

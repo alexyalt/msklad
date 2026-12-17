@@ -9,6 +9,14 @@ import java.util.concurrent.TimeUnit
 object ApiFactory {
     const val BASE_URL = "https://api.moysklad.ru/api/remap/1.2/"
 
+    /**
+     * Отчёты МойСклад (`report/...`) собираются на сервере долго: «Остатки по складам» на 3000
+     * товаров — около 13 с на страницу. Общий readTimeout 30 с рвал такие запросы (IOException →
+     * «Нет связи с сервером»), поэтому для `report/` запас больше; остальные запросы (сканер,
+     * документы) ждут по-прежнему 30 с.
+     */
+    private const val REPORT_READ_TIMEOUT_SECONDS = 90L
+
     private val rateLimit = RateLimitInterceptor()
 
     // OkHttp сам добавляет Accept-Encoding: gzip и прозрачно распаковывает ответ.
@@ -34,6 +42,14 @@ object ApiFactory {
                         .header("Accept", "application/json;charset=utf-8")
                         .build()
                 )
+            }
+            .addInterceptor { chain ->
+                val request = chain.request()
+                if (request.url.encodedPath.contains("/report/")) {
+                    chain.withReadTimeout(REPORT_READ_TIMEOUT_SECONDS.toInt(), TimeUnit.SECONDS).proceed(request)
+                } else {
+                    chain.proceed(request)
+                }
             }
             .build()
         return Retrofit.Builder()

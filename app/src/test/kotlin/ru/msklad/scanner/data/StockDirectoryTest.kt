@@ -309,24 +309,15 @@ class StockDirectoryTest {
 
     // ------------------------------------------------------------ загрузка
 
-    private fun byStoreRow(href: String, type: String, vararg stores: Pair<String, Double>): JsonObject =
+    /** Строка отчёта `report/stock/all` с фильтром `store=...`: позиция и её остаток на этом складе. */
+    private fun stockRow(href: String, qty: Double, type: String = "product"): JsonObject =
         JsonObject().apply {
             add("meta", JsonObject().apply {
                 addProperty("href", href)
                 addProperty("type", type)
                 addProperty("mediaType", "application/json")
             })
-            add("stockByStore", JsonArray().apply {
-                for ((store, stock) in stores) {
-                    add(JsonObject().apply {
-                        add("meta", JsonObject().apply {
-                            addProperty("href", storeHref(store))
-                            addProperty("type", "store")
-                        })
-                        addProperty("stock", stock)
-                    })
-                }
-            })
+            addProperty("stock", qty)
         }
 
     private fun assortmentRow(
@@ -355,9 +346,11 @@ class StockDirectoryTest {
     @Test
     fun `загрузка склеивает отчёт по складам и номенклатуру`() = runTest {
         val api = FakeMoySkladApi()
-            .withByStoreRow(
-                byStoreRow(productHref("p1"), "product", "s1" to 5.0, "s2" to 0.0, "s3" to 2.5)
-            )
+            .withStore(storeHref("s1"), "Склад 1")
+            .withStore(storeHref("s2"), "Склад 2")
+            .withStore(storeHref("s3"), "Склад 3")
+            .withStockRow(storeHref("s1"), stockRow(productHref("p1"), 5.0))
+            .withStockRow(storeHref("s3"), stockRow(productHref("p1"), 2.5))
             .withAssortmentRow(
                 assortmentRow(productHref("p1"), name = "Карандаш", code = "00001", article = "A-1", barcodes = listOf("1234567890123"))
             )
@@ -380,7 +373,7 @@ class StockDirectoryTest {
         val service = directory.items.first { it.href == productHref("p2") }
         assertTrue(service.stores.isEmpty())
 
-        // Словарь складов — все склады из отчёта, даже если у этого товара на них ноль.
+        // Словарь складов — все склады из entity/store, даже если у этого товара на них ноль.
         assertEquals(3, directory.stores.size)
         assertNotNull(directory.stores.firstOrNull { it.href == storeHref("s1") })
         assertNotNull(directory.stores.firstOrNull { it.href == storeHref("s2") })
@@ -395,7 +388,8 @@ class StockDirectoryTest {
                 assortmentRow(productHref("p$n"), name = "Товар $n", code = "%05d".format(n))
             )
         }
-        api.withByStoreRow(byStoreRow(productHref("p1"), "product", "s1" to 1.0))
+        api.withStore(storeHref("s1"), "Склад 1")
+        api.withStockRow(storeHref("s1"), stockRow(productHref("p1"), 1.0))
 
         val directory = DocumentRepository(api).loadStockDirectory()
 
@@ -407,25 +401,56 @@ class StockDirectoryTest {
     @Test
     fun `отрицательный остаток не попадает в карточку товара`() = runTest {
         val api = FakeMoySkladApi()
-            .withByStoreRow(byStoreRow(productHref("p1"), "product", "s1" to 4.0, "s2" to -2.0))
+            .withStore(storeHref("s1"), "Склад 1")
+            .withStore(storeHref("s2"), "Склад 2")
+            .withStockRow(storeHref("s1"), stockRow(productHref("p1"), 4.0))
+            .withStockRow(storeHref("s2"), stockRow(productHref("p1"), -2.0))
             .withAssortmentRow(assortmentRow(productHref("p1"), name = "Карандаш", code = "00001"))
 
         val directory = DocumentRepository(api).loadStockDirectory()
 
         val stores = directory.items.single().stores
-        assertEquals(1.0, stores.getValue(storeHref("s1")) / 4.0, 1e-9)
+        assertEquals(4.0, stores.getValue(storeHref("s1")), 1e-9)
         assertFalse(stores.containsKey(storeHref("s2")))
     }
 
     @Test
     fun `нулевой остаток товара не попадает в его карточку`() = runTest {
         val api = FakeMoySkladApi()
-            .withByStoreRow(byStoreRow(productHref("p1"), "product", "s1" to 0.0))
+            .withStore(storeHref("s1"), "Склад 1")
+            .withStockRow(storeHref("s1"), stockRow(productHref("p1"), 0.0))
             .withAssortmentRow(assortmentRow(productHref("p1"), name = "Карандаш", code = "00001"))
 
         val directory = DocumentRepository(api).loadStockDirectory()
 
         assertTrue(directory.items.single().stores.isEmpty())
         assertEquals(listOf(storeHref("s1")), directory.stores.map { it.href })
+    }
+
+    @Test
+    fun `архивный склад в справочник не попадает`() = runTest {
+        val api = FakeMoySkladApi()
+            .withStore(storeHref("s1"), "Склад 1")
+            .withStore(storeHref("s2"), "Старый склад", archived = true)
+            .withStockRow(storeHref("s1"), stockRow(productHref("p1"), 1.0))
+            .withAssortmentRow(assortmentRow(productHref("p1"), name = "Карандаш", code = "00001"))
+
+        val directory = DocumentRepository(api).loadStockDirectory()
+
+        assertEquals(listOf(storeHref("s1")), directory.stores.map { it.href })
+    }
+
+    @Test
+    fun `загрузка повторяет страницу остатков после обрыва связи`() = runTest {
+        val api = FakeMoySkladApi()
+            .withStore(storeHref("s1"), "Склад 1")
+            .withStockRow(storeHref("s1"), stockRow(productHref("p1"), 3.0))
+            .withAssortmentRow(assortmentRow(productHref("p1"), name = "Карандаш", code = "00001"))
+        api.stockIoFailures = 2
+
+        val directory = DocumentRepository(api).loadStockDirectory()
+
+        assertEquals(3.0, directory.items.single().stores.getValue(storeHref("s1")), 1e-9)
+        assertEquals(0, api.stockIoFailures)
     }
 }

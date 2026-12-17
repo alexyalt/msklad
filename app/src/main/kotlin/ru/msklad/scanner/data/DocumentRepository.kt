@@ -183,9 +183,9 @@ class DocumentRepository(private val api: MoySkladApi) {
     }
 
     /**
-     * Дописывает первый штрихкод из карточки товара: в отчёте `report/stock/all` штрихкодов нет,
-     * поэтому без этого сканер в офлайне не находит товар по этикетке. Берём только первый
-     * штрихкод карточки — остальные нужны лишь для печати и раздувают снимок.
+     * Дописывает штрихкоды из карточки товара: в отчёте `report/stock/all` штрихкодов нет,
+     * поэтому без этого сканер в офлайне не находит товар по этикетке. Берём все штрихкоды карточки:
+     * на товаре их часто несколько (внутренний код и EAN), а сканер ищет по любому с этикетки.
      *
      * Карточки читаются пачками по `filter=id=<uuid1>;id=<uuid2>;...` (каждый id — отдельным условием): по одному запросу
      * на товар при лимите 2 запроса в секунду загрузка базы с тысячами позиций шла бы минутами.
@@ -195,7 +195,7 @@ class DocumentRepository(private val api: MoySkladApi) {
         val missing = items.filter { it.allBarcodes.isEmpty() }
         if (missing.isEmpty()) return items
 
-        val found = HashMap<String, String>()
+        val found = HashMap<String, List<String>>()
         var processed = 0
         for ((type, group) in missing.groupBy { it.metaType.ifBlank { "product" } }) {
             for (chunk in group.chunked(BARCODE_BATCH)) {
@@ -210,8 +210,8 @@ class DocumentRepository(private val api: MoySkladApi) {
                     }
                     for (row in rows) {
                         val href = row.href() ?: continue
-                        val first = firstBarcode(row) ?: continue
-                        found[href] = first
+                        val list = cardBarcodes(row)
+                        if (list.isNotEmpty()) found[href] = list
                     }
                 }
                 processed += chunk.size
@@ -221,14 +221,21 @@ class DocumentRepository(private val api: MoySkladApi) {
         if (found.isEmpty()) return items
         return items.map { item ->
             if (item.allBarcodes.isNotEmpty()) return@map item
-            val first = found[item.href] ?: return@map item
-            item.copy(barcode = first, barcodes = listOf(first))
+            val list = found[item.href] ?: return@map item
+            item.copy(barcode = list.first(), barcodes = list)
         }
     }
 
-    /** Первый штрихкод карточки товара: массив `barcodes` в порядке карточки, иначе поле `barcode`. */
-    private fun firstBarcode(card: JsonObject): String? =
-        barcodes(card).firstOrNull() ?: card.str("barcode")?.takeIf { it.isNotBlank() }
+    /**
+     * Все штрихкоды карточки товара: массив `barcodes` в порядке карточки плюс поле `barcode`, если есть.
+     * В API 1.2 штрихкод — это объект с полем по формату (`ean13`, `ean8`, `code128`, `gtin`, `upc`),
+     * а не `{code: ...}`: из-за чтения одного `code` догонка из 1.9.x не находила ни одного штрихкода.
+     */
+    private fun cardBarcodes(card: JsonObject): List<String> {
+        val result = barcodes(card).toMutableList()
+        card.str("barcode")?.takeIf { it.isNotBlank() }?.let { if (it !in result) result.add(it) }
+        return result
+    }
 
     private fun uuidOf(href: String): String? {
         val id = href.substringBefore('?').substringAfterLast('/')
@@ -538,7 +545,8 @@ class DocumentRepository(private val api: MoySkladApi) {
         const val RATE_LIMIT_RETRIES = 3
         const val RATE_LIMIT_PAUSE_MS = 1000L
         const val EPSILON = 1e-9
-        val BARCODE_FIELDS = listOf("code", "barcode", "value")
+        /** Поля штрихкода в API 1.2: объект `barcodes[]` хранит значение в поле своего формата. */
+        val BARCODE_FIELDS = listOf("ean13", "ean8", "code128", "gtin", "upc", "code", "barcode", "value")
 
         /**
          * Где в ответе документа лежит склад. У перемещения это `sourceStore`, у оприходования

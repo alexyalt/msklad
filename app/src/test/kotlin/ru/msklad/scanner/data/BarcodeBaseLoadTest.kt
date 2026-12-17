@@ -9,7 +9,8 @@ import org.junit.Test
 import ru.msklad.scanner.testing.FakeMoySkladApi
 
 /**
- * Загрузка базы: штрихкод берётся из карточки товара первым из `barcodes`.
+ * Загрузка базы: штрихкоды берутся из карточки товара — массив `barcodes`, где значение лежит в поле
+ * своего формата (`ean13`, `code128`, …), как отдаёт API 1.2.
  *
  * В `report/stock/all` штрихкодов нет, и без добора из карточек сканер в офлайне не находил
  * товар по этикетке. Добор идёт пакетами по `filter=id=...`, чтобы не делать по запросу на товар.
@@ -48,29 +49,47 @@ class BarcodeBaseLoadTest {
         )
     }
 
+    /** Штрихкод так, как его отдаёт API 1.2: объект с полем своего формата, а не `{code: ...}`. */
+    private fun barcodeJson(code: String): JsonObject = JsonObject().apply {
+        if (code.length == 13 && code.all { it.isDigit() }) addProperty("ean13", code)
+        else addProperty("code128", code)
+    }
+
     private fun card(n: Int, vararg barcodes: String): JsonObject = JsonObject().apply {
         addProperty("id", uuid(n))
         add("meta", JsonObject().apply { addProperty("href", productHref(n)) })
         add(
             "barcodes",
             JsonArray().apply {
-                for (b in barcodes) add(JsonObject().apply { addProperty("code", b) })
+                for (b in barcodes) add(barcodeJson(b))
             },
         )
     }
 
     @Test
-    fun `первый штрихкод карточки попадает в товар снимка`() = runTest {
+    fun `штрихкоды карточки попадают в товар снимка - все, а не только первый`() = runTest {
         api.withStockRow(storeA, stockRow(storeA, 1, 5.0))
-        api.withCard("product", card(1, "2000000000001", "2000000000002"))
+        api.withCard("product", card(1, "2000000000001", "4601234567890"))
 
         val base = repository.loadBase(move)
 
         val item = base.items.single()
         assertEquals("2000000000001", item.barcode)
-        assertEquals(listOf("2000000000001"), item.barcodes)
-        // По этому штрихкоду товар находится локальным поиском, как со сканера.
-        assertEquals(item.href, OfflineSnapshot(items = base.items).find("2000000000001")?.href)
+        assertEquals(listOf("2000000000001", "4601234567890"), item.barcodes)
+        // По обоим штрихкодам товар находится локальным поиском, как со сканера.
+        val snapshot = OfflineSnapshot(items = base.items)
+        assertEquals(item.href, snapshot.find("2000000000001")?.href)
+        assertEquals(item.href, snapshot.find("4601234567890")?.href)
+    }
+
+    @Test
+    fun `штрихкод в формате code128 тоже читается из карточки`() = runTest {
+        api.withStockRow(storeA, stockRow(storeA, 9, 1.0))
+        api.withCard("product", card(9, "ABC-0001"))
+
+        val base = repository.loadBase(move)
+
+        assertEquals(listOf("ABC-0001"), base.items.single().barcodes)
     }
 
     @Test

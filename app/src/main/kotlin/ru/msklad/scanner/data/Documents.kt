@@ -35,7 +35,32 @@ data class DocInfo(
     val name: String,
     val store: StoreRef,
     val target: StoreRef? = null,
+    /**
+     * Момент документа так, как его отдал сервер (`2026-12-17T16:45:00.000+03:00`).
+     * Грузим вместе с именем при проверке документа в настройках, чтобы кладовщик видел,
+     * к какому документу привязан сканер, и чтобы данные пережили перезапуск без сети.
+     */
+    val moment: String? = null,
+    /**
+     * Что ввели в настройках (номер или ID), когда документ резолвили. Нужно, чтобы при
+     * изменении поля без галочки старый документ не считался актуальным.
+     */
+    val input: String? = null,
 )
+
+/**
+ * Момент документа в понятном виде: `2026-12-17T16:45:00.000+03:00` -> `17.12.2026 16:45`.
+ * Другой формат возвращается как есть, пустая строка — пустая строка.
+ */
+fun formatDocMoment(raw: String?): String {
+    val text = raw?.trim().orEmpty()
+    if (text.isEmpty()) return ""
+    val match = DOC_MOMENT_REGEX.find(text) ?: return text
+    val (year, month, day, hour, minute) = match.destructured
+    return "$day.$month.$year $hour:$minute"
+}
+
+private val DOC_MOMENT_REGEX = Regex("""^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})""")
 
 data class AddResult(
     val docType: DocumentType,

@@ -140,6 +140,9 @@
     <string name="supply_number_or_id">Номер или ID оприходования</string>
     <string name="loss_number_or_id">Номер или ID списания</string>
     <string name="start">Начать</string>
+    <string name="doc_edit">Изменить документ</string>
+    <string name="doc_verify">Проверить документ</string>
+    <string name="doc_loaded">%1$s · %2$s</string>
     <string name="internal_barcodes_only">Только внутренние штрихкоды</string>
     <string name="print_server_hint">Сервер печати этикеток (необязательно)</string>
     <string name="print_server_helper">Адрес компьютера в Tailscale/ZeroTier, например 100.64.0.5 или 100.64.0.5:5000. Пусто: кнопка ЭТИК скрыта.</string>

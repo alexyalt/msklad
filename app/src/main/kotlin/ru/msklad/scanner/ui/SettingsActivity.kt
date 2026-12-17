@@ -2,6 +2,8 @@ package ru.msklad.scanner.ui
 
 import android.os.Bundle
 import android.view.View
+import android.view.inputmethod.InputMethodManager
+import android.widget.ImageButton
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
@@ -9,11 +11,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.snackbar.Snackbar
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.launch
 import ru.msklad.scanner.R
+import ru.msklad.scanner.data.DocInfo
+import ru.msklad.scanner.data.DocumentType
 import ru.msklad.scanner.data.PrintServerAddress
 import ru.msklad.scanner.data.Settings
 import ru.msklad.scanner.data.SettingsStore
+import ru.msklad.scanner.data.formatDocMoment
 import ru.msklad.scanner.databinding.ActivitySettingsBinding
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -22,6 +29,12 @@ import java.util.Locale
 class SettingsActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySettingsBinding
     private val viewModel: SettingsViewModel by viewModels()
+
+    /** Документы, поля которых сейчас редактируются (карандаш уже стал галочкой). */
+    private val editing = mutableSetOf<DocumentType>()
+
+    /** Проверенные документы: имя и время показываем под полем без сети. */
+    private val cachedDocs = mutableMapOf<DocumentType, DocInfo>()
 
     /** Сохранение лога через системный выбор файла: без разрешений на хранилище. */
     private val createLogDocument =
@@ -59,15 +72,28 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.versionText.text =
             getString(R.string.app_version, packageManager.getPackageInfo(packageName, 0).versionName)
+        // «Начать» больше не ходит на сервер: сохраняет настройки и сразу возвращает в сканер.
         binding.startButton.setOnClickListener { collectSettings()?.let(viewModel::start) }
         binding.downloadLogButton.setOnClickListener { createLogDocument.launch(logFileName()) }
+
+        cachedDocs.putAll(viewModel.cachedDocs())
+        for (type in DocumentType.values()) setupDocRow(type)
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { viewModel.state.collect { render(it) } }
                 launch {
-                    viewModel.started.collect { move ->
+                    viewModel.started.collect {
                         startActivity(MainActivity.intent(this@SettingsActivity))
+                    }
+                }
+                launch {
+                    viewModel.verified.collect { event ->
+                        cachedDocs[event.type] = event.doc
+                        docLayout(event.type).error = null
+                        docField(event.type).clearFocus()
+                        hideKeyboard(docField(event.type))
+                        setEditing(event.type, false)
                     }
                 }
             }
@@ -79,7 +105,9 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun render(state: SettingsState) {
         binding.progress.visibility = if (state.loading) View.VISIBLE else View.GONE
-        binding.startButton.isEnabled = !state.loading
+        // Возврат в сканер не блокируем никогда: даже если проверка документа ещё идёт.
+        binding.startButton.isEnabled = true
+        for (type in DocumentType.values()) docIcon(type).isEnabled = !state.loading
 
         val error = state.error
         binding.errorText.visibility = if (error == null) View.GONE else View.VISIBLE
@@ -97,31 +125,143 @@ class SettingsActivity : AppCompatActivity() {
             if (lines.isEmpty()) getString(R.string.offline_empty) else lines.joinToString("\n")
     }
 
+    // ------------------------------------------------------------ документы
+
+    private fun setupDocRow(type: DocumentType) {
+        docIcon(type).setOnClickListener { onDocIcon(type) }
+        setEditing(type, false)
+    }
+
+    /**
+     * Кнопка с иконкой рядом с полем документа. Карандаш включает ввод в поле и меняется
+     * на галочку; нажатие на галочку проверяет документ запросом и загружает его имя и время.
+     */
+    private fun onDocIcon(type: DocumentType) {
+        if (viewModel.state.value.loading) return
+        if (type in editing) verifyDoc(type) else beginEdit(type)
+    }
+
+    private fun beginEdit(type: DocumentType) {
+        docLayout(type).error = null
+        setEditing(type, true)
+        val field = docField(type)
+        field.requestFocus()
+        field.setSelection(field.text?.length ?: 0)
+        showKeyboard(field)
+    }
+
+    private fun verifyDoc(type: DocumentType) {
+        val layout = docLayout(type)
+        val input = docField(type).text?.toString().orEmpty().trim()
+        if (input.isEmpty()) {
+            layout.error = getString(R.string.error_required)
+            return
+        }
+        layout.error = null
+        val settings = readSettings()
+        binding.loginLayout.error =
+            if (settings.login.isEmpty()) getString(R.string.error_required) else null
+        binding.passwordLayout.error =
+            if (settings.password.isEmpty()) getString(R.string.error_required) else null
+        if (settings.login.isEmpty() || settings.password.isEmpty()) return
+        viewModel.verify(settings, type, input)
+    }
+
+    private fun setEditing(type: DocumentType, on: Boolean) {
+        if (on) editing += type else editing -= type
+        val field = docField(type)
+        field.isEnabled = true
+        field.isFocusable = on
+        field.isFocusableInTouchMode = on
+        field.isCursorVisible = on
+        val icon = docIcon(type)
+        icon.setImageResource(if (on) R.drawable.ic_check else R.drawable.ic_edit)
+        icon.contentDescription = getString(if (on) R.string.doc_verify else R.string.doc_edit)
+        renderDocInfo(type)
+    }
+
+    /** Под полем документа: пока не проверен — название документа, после проверки — имя и время. */
+    private fun renderDocInfo(type: DocumentType) {
+        val layout = docLayout(type)
+        if (type in editing) {
+            layout.helperText = getString(docTitleRes(type))
+            return
+        }
+        val doc = cachedDocs[type]
+        if (doc == null || doc.name.isBlank()) {
+            layout.helperText = getString(docTitleRes(type))
+            return
+        }
+        val moment = formatDocMoment(doc.moment)
+        layout.helperText = if (moment.isEmpty()) doc.name else getString(R.string.doc_loaded, doc.name, moment)
+    }
+
+    private fun docField(type: DocumentType): TextInputEditText = when (type) {
+        DocumentType.MOVE -> binding.moveEdit
+        DocumentType.SUPPLY -> binding.supplyEdit
+        DocumentType.LOSS -> binding.lossEdit
+    }
+
+    private fun docLayout(type: DocumentType): TextInputLayout = when (type) {
+        DocumentType.MOVE -> binding.moveLayout
+        DocumentType.SUPPLY -> binding.supplyLayout
+        DocumentType.LOSS -> binding.lossLayout
+    }
+
+    private fun docIcon(type: DocumentType): ImageButton = when (type) {
+        DocumentType.MOVE -> binding.moveEditButton
+        DocumentType.SUPPLY -> binding.supplyEditButton
+        DocumentType.LOSS -> binding.lossEditButton
+    }
+
+    private fun docTitleRes(type: DocumentType): Int = when (type) {
+        DocumentType.MOVE -> R.string.doc_move
+        DocumentType.SUPPLY -> R.string.doc_supply_title
+        DocumentType.LOSS -> R.string.doc_loss_title
+    }
+
+    private fun showKeyboard(target: View) {
+        target.post {
+            val imm = getSystemService(InputMethodManager::class.java) ?: return@post
+            imm.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun hideKeyboard(target: View) {
+        val imm = getSystemService(InputMethodManager::class.java) ?: return
+        imm.hideSoftInputFromWindow(target.windowToken, 0)
+    }
+
+    // ------------------------------------------------------------ настройки
+
+    /** Все поля формы как есть, без проверок: и для старта, и для проверки документа. */
+    private fun readSettings(): Settings {
+        val saved = viewModel.savedSettings()
+        return Settings(
+            login = binding.loginEdit.text?.toString().orEmpty().trim(),
+            password = binding.passwordEdit.text?.toString().orEmpty(),
+            moveInput = binding.moveEdit.text?.toString().orEmpty().trim(),
+            printServer = binding.printServerEdit.text?.toString().orEmpty().trim(),
+            supplyInput = binding.supplyEdit.text?.toString().orEmpty().trim(),
+            lossInput = binding.lossEdit.text?.toString().orEmpty().trim(),
+            internalBarcodesOnly = binding.internalBarcodeSwitch.isChecked,
+            batchSize = saved.batchSize,
+        )
+    }
+
     /** Проверяет поля и собирает настройки; null — если есть ошибки ввода. */
     private fun collectSettings(): Settings? {
-        val login = binding.loginEdit.text?.toString().orEmpty().trim()
-        val password = binding.passwordEdit.text?.toString().orEmpty()
-        val move = binding.moveEdit.text?.toString().orEmpty().trim()
-        val supply = binding.supplyEdit.text?.toString().orEmpty().trim()
-        val loss = binding.lossEdit.text?.toString().orEmpty().trim()
-        val printServer = binding.printServerEdit.text?.toString().orEmpty().trim()
+        val settings = readSettings()
 
-        binding.loginLayout.error = if (login.isEmpty()) getString(R.string.error_required) else null
-        binding.passwordLayout.error = if (password.isEmpty()) getString(R.string.error_required) else null
-        binding.moveLayout.error = if (move.isEmpty()) getString(R.string.error_required) else null
-        val printServerValid = printServer.isEmpty() || PrintServerAddress.parse(printServer) != null
+        binding.loginLayout.error = if (settings.login.isEmpty()) getString(R.string.error_required) else null
+        binding.passwordLayout.error = if (settings.password.isEmpty()) getString(R.string.error_required) else null
+        binding.moveLayout.error = if (settings.moveInput.isEmpty()) getString(R.string.error_required) else null
+        val printServerValid = settings.printServer.isEmpty() || PrintServerAddress.parse(settings.printServer) != null
         binding.printServerLayout.error =
             if (printServerValid) null else getString(R.string.error_print_server)
-        if (login.isEmpty() || password.isEmpty() || move.isEmpty() || !printServerValid) return null
-
-        return Settings(
-            login = login,
-            password = password,
-            moveInput = move,
-            printServer = printServer,
-            supplyInput = supply,
-            lossInput = loss,
-            internalBarcodesOnly = binding.internalBarcodeSwitch.isChecked,
-        )
+        if (settings.login.isEmpty() || settings.password.isEmpty() || settings.moveInput.isEmpty() || !printServerValid) {
+            return null
+        }
+        return settings
     }
 }

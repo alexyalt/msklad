@@ -210,6 +210,23 @@ class OfflineCodecTest {
     }
 
     @Test
+    fun `имя время и введённый номер документа переживают пересохранение`() {
+        val doc = DocInfo(
+            DocumentType.MOVE,
+            "doc-1",
+            "Перемещение 1",
+            StoreRef("s1", "Склад А"),
+            moment = "2026-12-17T16:45:00.000+03:00",
+            input = "123",
+        )
+
+        val loaded = codec.decodeDocs(codec.encodeDocs(listOf(doc))).getValue(DocumentType.MOVE)
+
+        assertEquals("2026-12-17T16:45:00.000+03:00", loaded.moment)
+        assertEquals("123", loaded.input)
+    }
+
+    @Test
     fun `документы без идентификатора не сохраняются`() {
         val docs = listOf(
             DocInfo(DocumentType.MOVE, "", "Пустой", StoreRef("s1", "Склад А")),

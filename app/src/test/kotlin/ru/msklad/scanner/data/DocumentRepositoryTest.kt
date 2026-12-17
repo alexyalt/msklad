@@ -361,6 +361,28 @@ class DocumentRepositoryTest {
 
     // -------------------------------------------------------------- служебное
 
+    // ---------------------------------------------------------------- документ
+
+    @Test
+    fun `момент и введённый номер сохраняются в документе`() = runTest {
+        val body = document("move", sourceStore = store("10", "Sklad A"), targetStore = store("20", "Sklad B"))
+        body.addProperty("moment", "2026-12-17T16:45:00.000+03:00")
+        api.withDocument(body)
+
+        val doc = repository.findDocument(DocumentType.MOVE, DOC_ID)
+
+        assertEquals("2026-12-17T16:45:00.000+03:00", doc.moment)
+        assertEquals(DOC_ID, doc.input)
+    }
+
+    @Test
+    fun `момент документа показывается в понятном виде`() {
+        assertEquals("17.12.2026 16:45", formatDocMoment("2026-12-17T16:45:00.000+03:00"))
+        assertEquals("", formatDocMoment(null))
+        assertEquals("17.12.2026 16:45", formatDocMoment("2026-12-17 16:45"))
+        assertEquals("как есть", formatDocMoment("как есть"))
+    }
+
     private fun position(href: String, quantity: Double): JsonObject = JsonObject().apply {
         add("assortment", assortment(href))
         addProperty("quantity", quantity)

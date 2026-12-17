@@ -72,7 +72,7 @@ class DocumentRepository(private val api: MoySkladApi) {
                 ?: throw ApiException(notFoundMessage(type, input))
             requestDocument(type, found.str("id").orEmpty())
         }
-        toDocInfo(type, doc)
+        toDocInfo(type, doc, input)
     }
 
     suspend fun document(type: DocumentType, id: String): JsonObject = apiCall {
@@ -95,13 +95,21 @@ class DocumentRepository(private val api: MoySkladApi) {
         if (e.code() == 400) api.documents(type.apiName, filter) else throw e
     }
 
-    private suspend fun toDocInfo(type: DocumentType, doc: JsonObject): DocInfo {
+    private suspend fun toDocInfo(type: DocumentType, doc: JsonObject, input: String = ""): DocInfo {
         val id = doc.str("id")
         if (id.isNullOrBlank()) throw ApiException(notFoundMessage(type, ""))
         val name = doc.str("name").orEmpty()
         val store = storeRef(firstRef(doc, SOURCE_FIELDS.getValue(type)), type, "склад")
         val target = if (type.hasTarget) storeRef(firstRef(doc, TARGET_FIELDS.getValue(type)), type, "склад-получатель") else null
-        return DocInfo(type = type, id = id, name = name, store = store, target = target)
+        return DocInfo(
+            type = type,
+            id = id,
+            name = name,
+            store = store,
+            target = target,
+            moment = doc.str("moment")?.takeIf { it.isNotBlank() },
+            input = input.trim().takeIf { it.isNotEmpty() },
+        )
     }
 
     /**

@@ -3,6 +3,7 @@ package ru.msklad.scanner.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +28,9 @@ data class SettingsState(
     val error: String? = null,
 )
 
+/** Результат проверки документа из поля настроек: тип поля и найденный документ. */
+data class VerifiedDoc(val type: DocumentType, val doc: DocInfo)
+
 class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SettingsStore(app)
     private val base = offlineStore(app)
@@ -34,10 +38,16 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(SettingsState())
     val state: StateFlow<SettingsState> = _state
 
-    private val _started = Channel<DocInfo>(Channel.BUFFERED)
+    private val _started = Channel<Unit>(Channel.CONFLATED)
     val started = _started.receiveAsFlow()
 
+    private val _verified = Channel<VerifiedDoc>(Channel.BUFFERED)
+    val verified = _verified.receiveAsFlow()
+
     fun savedSettings() = store.load()
+
+    /** Уже проверенные документы: настройки показывают их имя и время даже без сети. */
+    fun cachedDocs(): Map<DocumentType, DocInfo> = base.loadDocs()
 
     /** Текст журнала операций за 3 суток для сохранения пользователем. */
     fun exportOperationLog(): String = operationLog(getApplication<Application>()).exportText()
@@ -59,43 +69,70 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         return lines
     }
 
+    /**
+     * Кнопка «Начать»: только сохраняет настройки и возвращает на экран сканирования.
+     *
+     * Запроса к серверу здесь нет намеренно: в офлайне интернета может не быть, и возврат
+     * в режим сканирования не должен упираться в сеть. Документы проверяются галочкой
+     * рядом с полем, а имя и время найденного документа остаются в локальном кеше.
+     */
     fun start(settings: Settings) {
-        if (_state.value.loading) return
         store.save(settings)
-        _state.value = _state.value.copy(loading = true, error = null)
+        dropStaleDocs(settings)
+        _state.value = _state.value.copy(error = null)
+        _started.trySend(Unit)
+    }
+
+    /**
+     * Галочка рядом с полем документа: проверяем на сервере, что документ с таким номером или ID
+     * существует, и сохраняем его имя, время и склады в локальный кеш для дальнейшей работы.
+     *
+     * [rawInput] - то, что ввели в поле (номер или ID). Ошибка остаётся в [SettingsState.error].
+     */
+    fun verify(settings: Settings, type: DocumentType, rawInput: String) {
+        if (_state.value.loading) return
+        val app = getApplication<Application>()
+        val input = rawInput.trim()
+        if (input.isEmpty()) {
+            _state.value = SettingsState(error = app.getString(R.string.error_required))
+            return
+        }
+        if (!settings.hasCredentials) {
+            _state.value = SettingsState(error = app.getString(R.string.error_no_credentials))
+            return
+        }
+        store.save(settings)
+        _state.value = SettingsState(loading = true)
         viewModelScope.launch {
             try {
                 val repository = newRepository(settings)
-                val move = repository.findDocument(DocumentType.MOVE, settings.moveInput)
-                // Кэшируем резолвнутые документы, чтобы экран сканирования не ходил в сеть
-                // за оприходованием и списанием.
-                base.saveDocs(listOf(move) + resolveExtra(repository, settings))
-                _state.value = _state.value.copy(loading = false)
-                _started.send(move)
+                val doc = repository.findDocument(type, input)
+                val docs = base.loadDocs() + (type to doc)
+                base.saveDocs(docs.values)
+                _state.value = SettingsState()
+                _verified.send(VerifiedDoc(type, doc))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: ApiException) {
-                _state.value = _state.value.copy(loading = false, error = e.message)
+                _state.value = SettingsState(error = e.message)
             } catch (e: Exception) {
-                _state.value = _state.value.copy(loading = false, error = unexpected(e))
+                _state.value = SettingsState(error = unexpected(e))
             }
         }
     }
 
     /**
-     * Оприходование и списание необязательны: пустое поле — документ не резолвим.
-     * Ненайденный документ корректировки не должен блокировать сканирование.
+     * Кеш документов мог остаться от прошлых настроек. Если поле документа изменили, но галочку
+     * не нажимали, старый документ больше не соответствует введённому номеру — убираем его,
+     * чтобы экран сканирования не писал в чужой документ. Пустое поле тоже убирает документ.
      */
-    private suspend fun resolveExtra(
-        repository: DocumentRepository,
-        settings: Settings,
-    ): List<DocInfo> {
-        val result = mutableListOf<DocInfo>()
-        suspend fun resolve(type: DocumentType, input: String) {
-            if (input.isBlank()) return
-            runCatching { repository.findDocument(type, input) }.getOrNull()?.let(result::add)
+    private fun dropStaleDocs(settings: Settings) {
+        val current = base.loadDocs()
+        val kept = current.filterValues { doc ->
+            val input = settings.documentNumber(doc.type).trim()
+            input.isNotEmpty() && (doc.input == null || doc.input.trim() == input)
         }
-        resolve(DocumentType.SUPPLY, settings.supplyInput)
-        resolve(DocumentType.LOSS, settings.lossInput)
-        return result
+        if (kept.size != current.size) base.saveDocs(kept.values)
     }
 
     private fun newRepository(settings: Settings) =

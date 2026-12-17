@@ -174,4 +174,20 @@
     <string name="label_search">Найти название товара</string>
     <string name="label_count_hint">Количество (по умолчанию 1)</string>
     <string name="label_print">Печать</string>
+
+    <!-- Универсальный поиск по складам (1.11.0): лупа в строке П·О·С, лупа у поля кода, панель складов. -->
+    <string name="stock_search_button">Поиск по номенклатуре</string>
+    <string name="stock_search_title">Поиск по номенклатуре</string>
+    <string name="stock_search_hint">Код, штрихкод, артикул или название</string>
+    <string name="code_stock_button">Склады позиции</string>
+    <string name="stock_panel_code">код %1$s</string>
+    <string name="stock_panel_article">арт. %1$s</string>
+    <string name="stock_panel_source">%1$s (исходный) — %2$s</string>
+    <string name="stock_panel_target">%1$s (целевой) — %2$s</string>
+    <string name="stock_panel_line">%1$s — %2$s</string>
+    <string name="stock_panel_empty">На складах нет остатков этой позиции</string>
+    <string name="stock_panel_unknown_store">Склад</string>
+    <string name="stock_panel_need_code">Сначала введите код или выберите позицию</string>
+    <string name="stock_panel_not_found">Позиция «%1$s» не найдена в справочнике остатков</string>
+    <string name="stock_directory_empty">Справочник остатков не загружен. Загрузите его в настройках.</string>
 </resources>

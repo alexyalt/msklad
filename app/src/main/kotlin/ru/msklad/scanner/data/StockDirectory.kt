@@ -67,9 +67,12 @@ data class StockDirectory(
     fun search(query: String, limit: Int = MAX_SEARCH): List<StockItem> {
         val key = normalizeCode(query)
         if (key.isEmpty()) return items.take(limit)
+        // Многословный запрос: слова в любом порядке и в любом поле.
+        // «СИНИЙ карандаш» должно найти «Карандаш синий».
+        val tokens = query.split(Regex("\\s+")).map(::normalizeCode).filter { it.isNotEmpty() }
         val scored = ArrayList<Pair<Int, StockItem>>()
         for (entry in index.entries) {
-            val score = score(entry, key) ?: continue
+            val score = score(entry, key) ?: scoreTokens(entry, tokens) ?: continue
             scored += score to entry.item
         }
         return scored
@@ -98,6 +101,14 @@ data class StockDirectory(
         entry.article.contains(key) -> 3
         entry.barcodes.any { it.contains(key) } -> 3
         else -> null
+    }
+
+    /** Все слова запроса (каждое — часть какого-либо поля) встречаются в позиции. */
+    private fun scoreTokens(entry: Entry, tokens: List<String>): Int? {
+        if (tokens.size < 2) return null
+        val all = listOf(entry.name, entry.code, entry.article) + entry.barcodes
+        val found = tokens.all { token -> all.any { it.contains(token) } }
+        return if (found) 4 else null
     }
 
     private class Entry(

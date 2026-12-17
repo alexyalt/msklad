@@ -34,8 +34,11 @@ import ru.msklad.scanner.data.stockStore
 import ru.msklad.scanner.data.Settings
 import ru.msklad.scanner.data.SettingsStore
 import ru.msklad.scanner.data.StockDirectory
+import ru.msklad.scanner.data.StockDirectoryQuery
+import ru.msklad.scanner.data.StockItem
 import ru.msklad.scanner.data.StockGuard
 import ru.msklad.scanner.data.StorePicker
+import ru.msklad.scanner.data.StoreStock
 import ru.msklad.scanner.data.SyncEngine
 import ru.msklad.scanner.data.withUom
 import java.text.SimpleDateFormat
@@ -166,6 +169,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setDocType(type: DocumentType) {
         _docType.value = type
+    }
+
+    /**
+     * Переключатель «Универсальный поиск по складам» в настройках: сохраняем сразу его, а не только
+     * по «Начать» — иначе уход с экрана настроек без «Начать» тихо терял бы переключатель.
+     */
+    fun setStockSearchEnabled(enabled: Boolean) {
+        if (settings.stockSearchEnabled == enabled) return
+        settings = settings.copy(stockSearchEnabled = enabled)
+        settingsStore.save(settings)
+        _stockSearchEnabled.value = enabled
+    }
+
+    /** Позиция тяжёлого справочника по тому, что введено в поле кода (штрихкод, код, артикул, название). */
+    fun findStockItem(query: String): StockItem? = _stockDirectory.value.find(query)
+
+    /**
+     * Все склады, где хранится позиция. Исходный и целевой склады перемещения подставляются из документа
+     * (по ссылке, а без неё — по имени из снимка), чтобы их живой остаток посчитался с учётом журнала.
+     */
+    fun stockStores(item: StockItem): List<StoreStock> {
+        val directory = _stockDirectory.value
+        val snapshot = _snapshot.value
+        val move = _docs.value[DocumentType.MOVE]
+        val sourceHref = StockDirectoryQuery.resolveStore(
+            directory, move?.store?.href, snapshot.sourceName,
+        )
+        val targetHref = StockDirectoryQuery.resolveStore(
+            directory, move?.target?.href, snapshot.targetName,
+        )
+        return StockDirectoryQuery.storesFor(
+            item = item,
+            directory = directory,
+            snapshot = snapshot,
+            sourceHref = sourceHref,
+            targetHref = targetHref,
+        )
     }
 
     fun setScannerOn(on: Boolean) {

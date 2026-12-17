@@ -91,12 +91,20 @@
             android:src="@drawable/ic_settings" />
     </LinearLayout>
 
-    <com.google.android.material.button.MaterialButtonToggleGroup
-        android:id="@+id/docToggle"
+    <!-- Строка П · О · С; справа от неё лупа универсального поиска (видна при включённом переключателе в настройках). -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
+        android:layout_marginEnd="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+    <com.google.android.material.button.MaterialButtonToggleGroup
+        android:id="@+id/docToggle"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
         app:checkedButton="@id/docMove"
         app:selectionRequired="true"
         app:singleSelection="true">
@@ -128,6 +136,18 @@
             android:text="@string/doc_loss_short"
             android:textSize="16sp" />
     </com.google.android.material.button.MaterialButtonToggleGroup>
+
+        <ImageButton
+            android:id="@+id/stockSearchButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/stock_search_button"
+            android:padding="12dp"
+            android:src="@drawable/ic_search"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <FrameLayout
         android:id="@+id/cameraFrame"
@@ -243,6 +263,18 @@
                 android:visibility="gone" />
         </FrameLayout>
 
+        <!-- Лупа у поля кода: показать все склады, где лежит позиция из поля. -->
+        <ImageButton
+            android:id="@+id/codeStockButton"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="2dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/code_stock_button"
+            android:padding="6dp"
+            android:src="@drawable/ic_search"
+            android:visibility="gone" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/quantityMinus"
             style="@style/Widget.Material3.Button.TextButton"
@@ -293,6 +325,57 @@
             android:layout_marginStart="6dp"
             android:minWidth="0dp"
             android:text="@string/submit_button"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- Склады позиции из поля кода: показывается по лупе у поля ввода, не мешает журналу. -->
+    <LinearLayout
+        android:id="@+id/stockPanel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginEnd="12dp"
+        android:background="@color/bg_idle"
+        android:orientation="vertical"
+        android:padding="10dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/stockPanelTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/stockPanelClose"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/close"
+                android:padding="6dp"
+                android:src="@drawable/ic_close"
+                android:tint="?attr/colorControlNormal" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/stockPanelLines"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:lineSpacingExtra="2dp"
+            android:textColor="@color/text_secondary"
             android:textSize="13sp" />
     </LinearLayout>
 

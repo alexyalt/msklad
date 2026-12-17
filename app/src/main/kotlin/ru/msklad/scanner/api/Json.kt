@@ -9,6 +9,10 @@ fun JsonObject.obj(name: String): JsonObject? =
 fun JsonObject.str(name: String): String? =
     get(name)?.takeIf { it.isJsonPrimitive }?.asString
 
+/** Число из JSON: строки-числа тоже читаются, отсутствующее или нечисловое поле — null. */
+fun JsonObject.number(name: String): Double? =
+    get(name)?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asDouble }.getOrNull() }
+
 fun JsonObject.rows(): List<JsonObject> =
     getAsJsonArray("rows")?.mapNotNull { it.takeIf(JsonElement::isJsonObject)?.asJsonObject }.orEmpty()
 

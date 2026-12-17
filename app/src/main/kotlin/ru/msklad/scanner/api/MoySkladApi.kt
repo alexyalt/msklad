@@ -89,4 +89,22 @@ interface MoySkladApi {
         @Query("offset") offset: Int = 0,
         @Query("limit") limit: Int = 1000,
     ): JsonObject
+
+    /**
+     * Отчёт «Остатки по складам»: строка — позиция номенклатуры (`meta.href`), `stockByStore[]` — остаток на
+     * каждом складе (`meta.href`, `name`, `stock`). Названия, кода, артикула и штрихкода в строке нет —
+     * их даёт [assortmentPage]. Тяжёлый: тянется постранично только по запросу из настроек.
+     */
+    @GET("report/stock/bystore")
+    suspend fun stockByStore(
+        @Query("offset") offset: Int = 0,
+        @Query("limit") limit: Int = 1000,
+    ): JsonObject
+
+    /** Вся номенклатура постранично, без фильтра: код, артикул, штрихкоды, название, единица измерения. */
+    @GET("entity/assortment")
+    suspend fun assortmentPage(
+        @Query("offset") offset: Int = 0,
+        @Query("limit") limit: Int = 1000,
+    ): JsonObject
 }

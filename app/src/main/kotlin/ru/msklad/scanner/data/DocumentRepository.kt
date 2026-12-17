@@ -3,6 +3,7 @@ package ru.msklad.scanner.data
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import ru.msklad.scanner.api.ApiException
 import ru.msklad.scanner.api.MoySkladApi
 import ru.msklad.scanner.api.abortsBatch
@@ -10,6 +11,7 @@ import ru.msklad.scanner.api.apiCall
 import ru.msklad.scanner.api.href
 import ru.msklad.scanner.api.isRateLimited
 import ru.msklad.scanner.api.metaType
+import ru.msklad.scanner.api.number
 import ru.msklad.scanner.api.obj
 import ru.msklad.scanner.api.rows
 import ru.msklad.scanner.api.str
@@ -187,6 +189,89 @@ class DocumentRepository(private val api: MoySkladApi) {
             sourceName = move.store.name,
             targetName = target.name,
             items = fillBarcodes(items.values.toList(), onStage),
+        )
+    }
+
+    /**
+     * Тяжёлая загрузка по запросу из настроек: отчёт «Остатки по складам» + вся номенклатура.
+     *
+     * Строка `report/stock/bystore` содержит только ссылку позиции (`meta.href`) и остаток по складам
+     * (`stockByStore[].stock`), а названия, кода, артикула и штрихкодов в ней нет — их даёт `entity/assortment`.
+     * Поэтому оба списка тянутся постранично и склеиваются по ссылке позиции. Нулевые остатки в справочник
+     * не попадают: вопрос «где лежит» и есть ответ, а размер файла важнее.
+     *
+     * Это не [loadBase]: тот лёгкий и грузится часто, этот — редко и только по кнопке.
+     */
+    suspend fun loadStockDirectory(onStage: (String) -> Unit = {}): StockDirectory = apiCall {
+        val storeNames = LinkedHashMap<String, String>()
+        val storeHrefs = LinkedHashSet<String>()
+        val quantities = LinkedHashMap<String, MutableMap<String, Double>>()
+        val metaTypes = HashMap<String, String>()
+
+        var offset = 0
+        var pages = 0
+        while (true) {
+            val rows = api.stockByStore(offset = offset, limit = PAGE_LIMIT).rows()
+            for (row in rows) {
+                val href = row.href() ?: continue
+                row.metaType()?.takeIf { it.isNotBlank() }?.let { metaTypes[href] = it }
+                val perStore = quantities.getOrPut(href) { LinkedHashMap() }
+                val elements = row.get("stockByStore")
+                if (elements != null && elements.isJsonArray) {
+                    for (element in elements.asJsonArray) {
+                        val obj = element.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                        val storeHref = obj.href() ?: continue
+                        storeHrefs += storeHref
+                        obj.str("name")?.takeIf { it.isNotBlank() }?.let { storeNames[storeHref] = it }
+                        val stock = obj.number("stock") ?: continue
+                        if (abs(stock) > EPSILON) perStore[storeHref] = (perStore[storeHref] ?: 0.0) + stock
+                    }
+                }
+            }
+            offset += rows.size
+            pages++
+            onStage("Остатки по складам: ${quantities.size} позиций")
+            if (rows.size < PAGE_LIMIT) break
+            if (pages >= MAX_PAGES) break
+        }
+
+        val items = LinkedHashMap<String, StockItem>()
+        offset = 0
+        pages = 0
+        while (true) {
+            val rows = api.assortmentPage(offset = offset, limit = PAGE_LIMIT).rows()
+            for (row in rows) {
+                val href = row.href() ?: continue
+                items[href] = StockItem(
+                    href = href,
+                    name = row.str("name").orEmpty(),
+                    code = row.str("code").orEmpty(),
+                    article = row.str("article").orEmpty(),
+                    barcodes = cardBarcodes(row),
+                    uom = uomName(row.obj("uom")),
+                    metaType = row.metaType() ?: metaTypes[href] ?: "product",
+                    stores = quantities[href].orEmpty(),
+                )
+            }
+            offset += rows.size
+            pages++
+            onStage("Номенклатура: ${items.size} позиций")
+            if (rows.size < PAGE_LIMIT) break
+            if (pages >= MAX_PAGES) break
+        }
+
+        // Склад без названия в строке отчёта — добираем по ссылке, чтобы в списке складов было что показать.
+        for (href in storeHrefs) {
+            if (storeNames[href].isNullOrBlank()) {
+                val name = storeName(href)
+                if (name.isNotBlank()) storeNames[href] = name
+            }
+        }
+
+        StockDirectory(
+            savedAt = System.currentTimeMillis(),
+            stores = storeHrefs.map { StoreRef(it, storeNames[it].orEmpty()) }.sortedBy { it.name.lowercase() },
+            items = items.values.toList(),
         )
     }
 

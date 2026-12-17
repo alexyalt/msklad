@@ -55,12 +55,26 @@ class FakeMoySkladApi : MoySkladApi {
     /** Карточки товаров по типу сущности (`product`, `variant`) для пакетного чтения штрихкодов. */
     private val cardRows = mutableMapOf<String, MutableList<JsonObject>>()
 
+    /** Строки отчёта «Остатки по складам» (`report/stock/bystore`): позиция и `stockByStore[]`. */
+    private val byStoreRows = mutableListOf<JsonObject>()
+
+    /** Номенклатура постранично, как `entity/assortment`. */
+    private val assortmentRows = mutableListOf<JsonObject>()
+
     fun withStockRow(storeHref: String, row: JsonObject): FakeMoySkladApi = apply {
         stockRows.getOrPut(storeHref) { mutableListOf() } += row
     }
 
     fun withCard(type: String, card: JsonObject): FakeMoySkladApi = apply {
         cardRows.getOrPut(type) { mutableListOf() } += card
+    }
+
+    fun withByStoreRow(row: JsonObject): FakeMoySkladApi = apply {
+        byStoreRows += row
+    }
+
+    fun withAssortmentRow(row: JsonObject): FakeMoySkladApi = apply {
+        assortmentRows += row
     }
 
     // ------------------------------------------------------------ подготовка
@@ -184,6 +198,16 @@ class FakeMoySkladApi : MoySkladApi {
         if (stockRows.isEmpty()) notStubbed("stock")
         val all = stockRows[store].orEmpty()
         return page(all, offset, limit)
+    }
+
+    override suspend fun stockByStore(offset: Int, limit: Int): JsonObject {
+        if (byStoreRows.isEmpty()) notStubbed("stockByStore")
+        return page(byStoreRows, offset, limit)
+    }
+
+    override suspend fun assortmentPage(offset: Int, limit: Int): JsonObject {
+        if (assortmentRows.isEmpty()) notStubbed("assortmentPage")
+        return page(assortmentRows, offset, limit)
     }
 
     // ------------------------------------------------------------ служебное

@@ -62,6 +62,22 @@ class OfflineCodec(
     }
 
     /**
+     * Справочник «остатки по складам» (1.11.0): тяжёлый, лежит в отдельном файле и читается только по запросу.
+     * Схема, как и у снимка, проставляется при записи.
+     */
+    fun encodeDirectory(directory: StockDirectory): String = gson.toJson(
+        directory.copy(schema = StockDirectory.SCHEMA, savedAt = now())
+    )
+
+    /** Строка с диска в справочник. Пусто, мусор и чужой формат дают пустой справочник, а не падение. */
+    fun decodeDirectory(raw: String?): StockDirectory {
+        if (raw.isNullOrBlank()) return StockDirectory()
+        val parsed = runCatching { gson.fromJson(raw, StockDirectory::class.java) }.getOrNull()
+            ?: return StockDirectory()
+        return parsed.sanitizedDirectory()
+    }
+
+    /**
      * Что сделать с файлом 1.7.0 на этом запуске.
      *
      * Перенос выполняется один раз: отметка [Migration.markMigrated] ставится всегда, иначе
@@ -196,6 +212,45 @@ private fun OfflineSnapshot.sanitized(): OfflineSnapshot {
         items = safeItems,
         entries = safeEntries.sortedBy { it.seq },
         nextSeq = maxOf((nextSeq as Long?) ?: 1L, maxSeq + 1),
+    )
+}
+
+@Suppress("USELESS_CAST", "UNCHECKED_CAST")
+private fun StockDirectory.sanitizedDirectory(): StockDirectory {
+    val safeStores = (stores as List<StoreRef>?).orEmpty().mapNotNull { store ->
+        if (store === null) return@mapNotNull null
+        val href = (store.href as String?).orEmpty()
+        if (href.isBlank()) return@mapNotNull null
+        StoreRef(href, (store.name as String?).orEmpty())
+    }
+    val safeItems = (items as List<StockItem>?).orEmpty().mapNotNull { item ->
+        if (item === null) return@mapNotNull null
+        val href = (item.href as String?).orEmpty()
+        if (href.isBlank()) return@mapNotNull null
+        val quantities = LinkedHashMap<String, Double>()
+        val rawStores: Map<*, *>? = item.stores as Map<*, *>?
+        rawStores?.forEach { (key, value) ->
+            val storeHref = key as? String
+            val quantity = value as? Double
+            if (!storeHref.isNullOrBlank() && quantity != null) quantities[storeHref] = quantity
+        }
+        StockItem(
+            href = href,
+            name = (item.name as String?).orEmpty(),
+            code = (item.code as String?).orEmpty(),
+            article = (item.article as String?).orEmpty(),
+            barcodes = (item.barcodes as List<String>?).orEmpty()
+                .mapNotNull { barcode -> barcode as String? }
+                .filter { it.isNotBlank() },
+            uom = (item.uom as String?).orEmpty(),
+            metaType = (item.metaType as String?)?.takeIf { it.isNotBlank() } ?: "product",
+            stores = quantities,
+        )
+    }
+    return copy(
+        schema = StockDirectory.SCHEMA,
+        stores = safeStores,
+        items = safeItems,
     )
 }
 

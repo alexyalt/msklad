@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -89,6 +90,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private var lastScanCode: String? = null
     private var lastScanAt = 0L
+
+    // Живая лента запросов и ответов сервера для блока результата. Перехватчик зовёт
+    // onNetworkLine из потока OkHttp, поэтому список под замком, а отрисовка — в главном потоке.
+    private val networkLog = ArrayList<String>()
+    private val networkLogLock = Any()
+    private var networkTask: String? = null
+
+    private fun startNetworkTask(title: String) {
+        synchronized(networkLogLock) { networkLog.clear() }
+        networkTask = title
+        renderNetworkProgress()
+    }
+
+    private fun stopNetworkTask() {
+        networkTask = null
+    }
+
+    private fun onNetworkLine(line: String) {
+        val trimmed = if (line.length <= MAX_NETWORK_LINE) line else line.take(MAX_NETWORK_LINE - 1) + "…"
+        synchronized(networkLogLock) {
+            networkLog.add(trimmed)
+            while (networkLog.size > MAX_NETWORK_LINES) networkLog.removeAt(0)
+        }
+        viewModelScope.launch(Dispatchers.Main.immediate) { renderNetworkProgress() }
+    }
+
+    private fun renderNetworkProgress() {
+        val title = networkTask ?: return
+        val tail = synchronized(networkLogLock) {
+            networkLog.takeLast(NETWORK_LOG_VISIBLE).joinToString("\n")
+        }
+        _result.value = ResultView(title = title, detail = tail, highlight = Highlight.NONE)
+    }
 
     init {
         refreshResult()
@@ -300,6 +334,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val repo = repository() ?: return
         viewModelScope.launch {
             _busy.value = true
+            startNetworkTask(getApplication<Application>().getString(R.string.network_loading_base))
             try {
                 val move = resolveDoc(DocumentType.MOVE, repo, required = true) ?: return@launch
                 _status.value = getApplication<Application>().getString(R.string.status_base_loading)
@@ -337,6 +372,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 failTask(e)
             } finally {
+                stopNetworkTask()
                 _status.value = ""
                 _busy.value = false
             }
@@ -354,6 +390,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val repo = repository() ?: return
         viewModelScope.launch {
             _busy.value = true
+            startNetworkTask(getApplication<Application>().getString(R.string.network_sending))
             try {
                 val types = open.map { it.docType }.toSet()
                 val docs = mutableMapOf<DocumentType, DocInfo>()
@@ -376,7 +413,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // База сохраняется сразу: если процесс убьют посреди пачек, повторная
                     // отправка пойдёт от того же числа и не удвоит количество в документе.
                     onBaseline = { type, href, value -> save(_snapshot.value.withBaseline(type, href, value)) },
-                    onStage = { text -> _status.value = text },
+                    onStage = { text ->
+                        _status.value = text
+                    },
                 )
                 val message = apply(outcome, checking = false)
                 if (outcome.abortedReason != null) fail(message) else info(message)
@@ -385,6 +424,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 failTask(e)
             } finally {
+                stopNetworkTask()
                 _status.value = ""
                 _busy.value = false
             }
@@ -402,6 +442,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val repo = repository() ?: return
         viewModelScope.launch {
             _busy.value = true
+            startNetworkTask(getApplication<Application>().getString(R.string.network_checking))
             try {
                 val message = checkDeliveryInternal(repo, silent = false)
                 info(message)
@@ -410,6 +451,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 failTask(e)
             } finally {
+                stopNetworkTask()
                 _status.value = ""
                 _busy.value = false
             }
@@ -520,7 +562,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             fail(getApplication<Application>().getString(R.string.error_no_credentials))
             return null
         }
-        return DocumentRepository(ApiFactory.create(current.login, current.password))
+        return DocumentRepository(ApiFactory.create(current.login, current.password, ::onNetworkLine))
     }
 
     private suspend fun resolveDoc(type: DocumentType, repo: DocumentRepository, required: Boolean): DocInfo? {
@@ -593,5 +635,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val DEDUP_MS = 1200L
         const val EPSILON = 1e-9
+        const val MAX_NETWORK_LINE = 80
+        const val MAX_NETWORK_LINES = 12
+        const val NETWORK_LOG_VISIBLE = 5
     }
 }

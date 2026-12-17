@@ -12,12 +12,20 @@ object ApiFactory {
     private val rateLimit = RateLimitInterceptor()
 
     // OkHttp сам добавляет Accept-Encoding: gzip и прозрачно распаковывает ответ.
-    fun create(login: String, password: String): MoySkladApi {
+    fun create(
+        login: String,
+        password: String,
+        onNetworkLine: ((String) -> Unit)? = null,
+    ): MoySkladApi {
         val auth = Credentials.basic(login, password, Charsets.UTF_8)
-        val client = OkHttpClient.Builder()
+        val builder = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+        // Лента снаружи ограничителя частоты: строка запроса появляется сразу, а не после
+        // полусекундного ожидания слота — иначе экран снова выглядит зависшим.
+        if (onNetworkLine != null) builder.addInterceptor(NetworkLogInterceptor(onNetworkLine))
+        val client = builder
             .addInterceptor(rateLimit)
             .addInterceptor { chain ->
                 chain.proceed(

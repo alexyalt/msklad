@@ -87,6 +87,9 @@
     <string name="sync_nothing_done">Ничего не изменилось</string>
     <string name="sync_unconfirmed_left">Без подтверждения осталось: %1$d</string>
     <string name="check_nothing">Нет строк, ожидающих проверки</string>
+    <string name="network_loading_base">Загрузка базы: запросы к серверу…</string>
+    <string name="network_sending">Отправка на сервер…</string>
+    <string name="network_checking">Проверка документов на сервере…</string>
     <string name="sync_base_line">Товаров с остатком: %1$d</string>
     <string name="sync_route_line">Склады: %1$s → %2$s</string>
     <string name="base_summary">База: %1$d товаров · %2$s → %3$s</string>

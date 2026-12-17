@@ -20,6 +20,11 @@ data class Settings(
     val internalBarcodesOnly: Boolean = false,
     /** Сколько позиций отправлять в одном запросе при пакетной выгрузке. */
     val batchSize: Int = DEFAULT_BATCH,
+    /**
+     * Универсальный поиск по складам (1.11.0): лупа в строке П · О · С и лупа у поля кода.
+     * Сами данные живут в [StockStore] и грузятся только по кнопке в настройках.
+     */
+    val stockSearchEnabled: Boolean = false,
 ) {
     val hasCredentials: Boolean get() = login.isNotBlank() && password.isNotBlank()
 
@@ -50,6 +55,7 @@ class SettingsStore(context: Context) {
         internalBarcodesOnly = prefs.getBoolean(KEY_INTERNAL_BARCODES, false),
         batchSize = prefs.getInt(KEY_BATCH, Settings.DEFAULT_BATCH)
             .coerceIn(Settings.MIN_BATCH, Settings.MAX_BATCH),
+        stockSearchEnabled = prefs.getBoolean(KEY_STOCK_SEARCH, false),
     )
 
     fun save(settings: Settings) {
@@ -62,6 +68,7 @@ class SettingsStore(context: Context) {
             .putString(KEY_LOSS, settings.lossInput)
             .putBoolean(KEY_INTERNAL_BARCODES, settings.internalBarcodesOnly)
             .putInt(KEY_BATCH, settings.batchSize.coerceIn(Settings.MIN_BATCH, Settings.MAX_BATCH))
+            .putBoolean(KEY_STOCK_SEARCH, settings.stockSearchEnabled)
             .apply()
     }
 
@@ -74,5 +81,6 @@ class SettingsStore(context: Context) {
         const val KEY_LOSS = "loss"
         const val KEY_INTERNAL_BARCODES = "internal_barcodes_only"
         const val KEY_BATCH = "batch_size"
+        const val KEY_STOCK_SEARCH = "stock_search_enabled"
     }
 }

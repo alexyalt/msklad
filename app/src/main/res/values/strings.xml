@@ -138,6 +138,18 @@
     <!-- Настройки, печать и изредка нужные подписи: используются неизменёнными экранами
          1.7.0 (SettingsActivity, LabelActivity) и разметкой activity_settings.xml. -->
     <string name="app_version">Версия приложения: %1$s</string>
+    <!-- 1.11.0: остатки по складам и универсальный поиск -->
+    <string name="stock_section_title">Остатки по складам</string>
+    <string name="stock_section_helper">Тяжёлый отчёт: вся номенклатура и остатки на всех складах. Загружается только по кнопке, дальше читается из памяти.</string>
+    <string name="load_stock_directory">Загрузить остатки по складам</string>
+    <string name="stock_search_switch">Универсальный поиск по складам</string>
+    <string name="stock_search_helper">В строке П · О · С появляется лупа: поиск по коду, штрихкоду, артикулу и названию по всей номенклатуре. У поля кода — вторая лупа: склады выбранной позиции с количеством.</string>
+    <string name="stock_directory_absent">Не загружено</string>
+    <string name="stock_directory_loaded">Загружено: %1$d позиций, %2$d складов · %3$s</string>
+    <string name="network_loading_stock">Загрузка остатков по складам: запросы к серверу…</string>
+    <string name="status_stock_loading">Загружаем остатки по складам…</string>
+    <string name="stock_loaded_title">Остатки по складам загружены</string>
+    <string name="stock_loaded_detail">Позиций: %1$d · складов: %2$d</string>
     <string name="doc_supply_title">Оприходование</string>
     <string name="doc_loss_title">Списание</string>
     <string name="move_number_or_id">Номер или ID перемещения</string>

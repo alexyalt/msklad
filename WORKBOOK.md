@@ -404,3 +404,20 @@
 Первый прогон CI после переноса пунктов 5–7 падал на `compileDebugKotlin`: `JournalAdapter` не принимал `onLongClick`,
 не был импортирован `HapticFeedbackConstants` — правка не попала в коммит `bb138eb`. Исправлено в `fb78fe4`
 (2 строки), прогон зелёный, после него и поставлен тег. Урок: после правки файла сверять `git diff` до пуша.
+
+## 1.11.0 — этап 1: справочник остатков по складам (2026-12-18)
+
+Ветка `feat/1.11.0-stock-search`, PR #10 (черновик). Коммит `be163b0`, CI — success.
+
+- `MoySkladApi`: `stockByStore` (`report/stock/bystore`, постранично) и `assortmentPage` (`entity/assortment`, постранично).
+  В API 1.2 строка отчёта по складам — это только `meta.href` позиции и `stockByStore[]` (`meta`, `name`, `stock`),
+  без названия/кода/артикула/штрихкода; их даёт номенклатура, склейка — по ссылке позиции.
+- `StockDirectory.kt`: `StockItem`, `StockDirectory` (поиск по индексу, как в `OfflineSnapshot`), `StoreStock`,
+  `StockDirectoryQuery.storesFor/resolveStore` — склады позиции с количеством и учётом журнала (источник/получатель).
+- `DocumentRepository.loadStockDirectory`: отчёт по складам + вся номенклатура, нулевые остатки не хранятся,
+  имя склада добирается `entity/store/{id}`, если в `stockByStore` его нет.
+- `OfflineCodec.encodeDirectory/decodeDirectory` + `StockStore` (отдельный файл `stock_directory`), `stockStore(context)`.
+- Тесты: `StockDirectoryTest` — склейка, нулевые/отрицательные остатки, пейджинг 1001 позиции, поиск,
+  склады с учётом журнала, кодек и хранилище. `FakeMoySkladApi`: `withByStoreRow`, `withAssortmentRow`.
+- Осталось: настройки (кнопка + переключатель), главный экран (лупа в строке П О С, поиск, лупа у поля, панель складов),
+  версия 1.11.0 и релиз.

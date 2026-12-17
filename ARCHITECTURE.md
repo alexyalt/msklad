@@ -19,6 +19,7 @@ Retrofit 2 + Gson + OkHttp, CameraX + ML Kit barcode, корутины + StateFl
 | `api` | `ApiFactory.kt` | OkHttp + Basic auth + `RateLimitInterceptor` (2 запроса/сек) |
 | `api` | `ApiException.kt` | `ApiException`, `apiCall {}` — единый маппинг ошибок в русские сообщения |
 | `api` | `Json.kt` | Хелперы Gson: `obj`, `str`, `rows`, `href`, `metaType` |
+| `api` | `NetworkLog.kt` | Живая лента обмена с сервером для блока результата: `NetworkLogInterceptor` и чистые преобразования пути, тела запроса и ошибок ответа |
 | `data` | `DocumentRepository.kt` | Сетевой слой МойСклад по документам: поиск, чтение, остатки, сбор офлайн-снимка, адресная запись позиций (`putPositions`), чтение фактических количеств после отправки (`deliveredQuantities`) |
 | `data` | `BatchPlanner.kt` | Чистая логика отправки вне Android и сети: агрегация сканов по товару (`aggregate`), целевое количество от базы (`targets`, `baselineOf`), что уже доехало и что ещё нужно (`delivered`, `pending`, `reached` с допуском), пачки запросов (`chunks`) |
 | `data` | `CodeInput.kt` | Разбор кода: нормализация (`clean`), фильтр внутренних штрихкодов (`isInternal`), допуск к сканеру и `parseQuantity` для кода с количеством |
@@ -27,6 +28,8 @@ Retrofit 2 + Gson + OkHttp, CameraX + ML Kit barcode, корутины + StateFl
 | `data` | `OfflineCodec.kt` | Формат базы: снимок ⇄ JSON, защита от `null` с диска, перенос данных 1.7.0 (`planMigration`) |
 | `data` | `Prefs.kt`, `AndroidPrefs.kt` | Прослойка над `SharedPreferences` (в тестах — `MapPrefs`) и фабрика `offlineStore(context)` |
 | `data` | `OfflineModels.kt` | `DocumentType`, `DocInfo`, `OfflineItem`, `PendingLine`, `OfflineSnapshot` |
+| `data` | `OperationLog.kt`, `OperationLogStore.kt` | Файловый журнал операций за 3 суток (`filesDir/operations.log`): компактные строки время/тип П-О-С/склады/код/количество/событие, чистка старых записей |
+| `data` | `LossFill.kt` | «Загр. расх.»: строки списания по всем живым остаткам исходного склада и применение их к журналу |
 | `data` | `OfflineExport.kt` | Текстовая выгрузка очереди офлайн-сканов (`X√код√кол-во√√`) |
 | `data` | `ScanJournal.kt` | `ScanEntry` + `ScanJournal`: журнал последних операций в SharedPreferences `journal` (свежие первыми, лимит 200, сквозной `seq`, очистка вручную) |
 | `data` | `SettingsStore.kt` | Настройки: логин, пароль, номер/ID перемещения, оприходования, списания, адрес сервера печати |
@@ -156,6 +159,11 @@ Retrofit 2 + Gson + OkHttp, CameraX + ML Kit barcode, корутины + StateFl
 
 ## Журнал изменений архитектуры
 
+- 1.9.0 — живая лента сервера (`NetworkLogInterceptor` снаружи `RateLimitInterceptor`, `NetworkLog`), файловый журнал
+  операций за 3 суток (`OperationLog`, `operationLog(context)`), перенос остатков в списание (`LossFill`), штрихкод
+  из карточки товара при загрузке базы (`DocumentRepository.fillBarcodes` пачками по 50 id), счётчик живого остатка
+  исходного склада (`OfflineSnapshot.liveSourceCount`), обратный порядок журнала на экране, крестик и заголовок окна
+  позиций склада в `dialog_store_items.xml`, новые подписи результата скана в `strings.xml`.
 - 1.8.0 — отправка разложена на три независимых от Android модуля: `CodeInput` (разбор кода и
   количества), `BatchPlanner` (агрегация по товару, сверка доставки с допуском, пачки),
   `SyncEngine` (порядок О → С → П, чтение позиций один раз, перечитывание и подтверждение

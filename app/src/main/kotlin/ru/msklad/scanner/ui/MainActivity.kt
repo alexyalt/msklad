@@ -301,21 +301,22 @@ class MainActivity : AppCompatActivity() {
         val all = viewModel.storeItems(onTarget)
         val storeName = if (onTarget) snapshot.targetName else snapshot.sourceName
 
-        if (all.isEmpty()) {
-            MaterialAlertDialogBuilder(this)
-                .setTitle(getString(R.string.store_items_title, storeName))
-                .setMessage(R.string.store_empty)
-                .setPositiveButton(R.string.close, null)
-                .show()
-            return
-        }
-
         val dialogBinding = DialogStoreItemsBinding.inflate(layoutInflater)
         val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle(getString(R.string.store_items_title, storeName))
             .setView(dialogBinding.root)
             .setNegativeButton(R.string.close, null)
             .create()
+        dialogBinding.storeDialogTitle.text = getString(R.string.store_items_title, storeName)
+        dialogBinding.storeDialogClose.setOnClickListener { dialog.dismiss() }
+
+        if (all.isEmpty()) {
+            dialogBinding.storeSearchLayout.visibility = View.GONE
+            dialogBinding.storeItemList.visibility = View.GONE
+            dialogBinding.storeEmptyHint.setText(R.string.store_empty)
+            dialogBinding.storeEmptyHint.visibility = View.VISIBLE
+            dialog.show()
+            return
+        }
 
         // Список не выше половины экрана: поле поиска должно оставаться на виду.
         val maxHeight = (resources.displayMetrics.heightPixels * 0.45).toInt()
@@ -391,7 +392,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderJournal() {
         val entries = snapshot.entries
-        adapter.submit(entries)
+        // Новые сканы — сверху: кладовщику нужно видеть последнюю позицию без прокрутки.
+        adapter.submit(entries.sortedByDescending { it.seq })
         binding.journalTitle.text =
             if (entries.isEmpty()) getString(R.string.journal_title_empty)
             else getString(R.string.journal_title, entries.size)
@@ -418,7 +420,7 @@ class MainActivity : AppCompatActivity() {
         binding.storeCountText.visibility = if (hasBase) View.VISIBLE else View.GONE
         if (hasBase) {
             binding.targetStoreText.text = snapshot.targetName
-            binding.storeCountText.text = getString(R.string.main_subtitle_count, snapshot.items.size)
+            binding.storeCountText.text = getString(R.string.main_subtitle_count, snapshot.liveSourceCount())
         }
         binding.sourceStoreText.isClickable = hasBase
         binding.targetStoreText.isClickable = hasBase

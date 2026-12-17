@@ -183,6 +183,12 @@ data class OfflineSnapshot(
         return base + entries.filter { it.productHref == href }.sumOf { it.targetEffect() }
     }
 
+    /**
+     * Сколько товаров осталось на складе-источнике с учётом всех сканов журнала (живой остаток).
+     * Нужно для счётчика в шапке: он должен уменьшаться/увеличиваться прямо во время сканирования.
+     */
+    fun liveSourceCount(): Int = liveItems().count { it.sourceQty > StockGuard.EPSILON }
+
     fun totalQuantity(type: DocumentType): Double =
         entries.filter { it.docType == type }.sumOf { it.quantity }
 

@@ -28,7 +28,6 @@ import ru.msklad.scanner.data.SettingsStore
 import ru.msklad.scanner.data.StockGuard
 import ru.msklad.scanner.data.StorePicker
 import ru.msklad.scanner.data.SyncEngine
-import ru.msklad.scanner.data.formatQuantity
 import ru.msklad.scanner.data.withUom
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -204,14 +203,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val updated = snapshot.addEntry(entry)
         save(updated)
 
+        val shownCode = product.code.ifBlank { code }
+        val detail = when (type) {
+            DocumentType.MOVE -> app.getString(
+                R.string.added_detail_move,
+                shownCode,
+                withUom(updated.liveSourceQty(product.href), product.uom),
+                withUom(quantity, product.uom),
+                withUom(updated.liveTargetQty(product.href), product.uom),
+            )
+            DocumentType.SUPPLY -> app.getString(
+                R.string.added_detail_supply,
+                shownCode,
+                withUom(quantity, product.uom),
+                withUom(updated.liveSourceQty(product.href), product.uom),
+            )
+            DocumentType.LOSS -> app.getString(
+                R.string.added_detail_loss,
+                shownCode,
+                withUom(quantity, product.uom),
+                withUom(updated.liveSourceQty(product.href), product.uom),
+            )
+        }
         _result.value = ResultView(
             title = app.getString(R.string.added_title, product.name, withUom(quantity, product.uom)),
-            detail = app.getString(
-                R.string.added_detail,
-                product.code.ifBlank { code },
-                formatQuantity(snapshot.liveSourceQty(product.href)),
-                formatQuantity(snapshot.liveTargetQty(product.href)),
-            ),
+            detail = detail,
             highlight = Highlight.SUCCESS,
         )
         _sounds.trySend(Sound.SUCCESS)

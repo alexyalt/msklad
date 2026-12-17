@@ -165,7 +165,8 @@ class FakeMoySkladApi : MoySkladApi {
         limit: Int,
     ): JsonObject {
         val store = filter.removePrefix("store=")
-        val all = stockRows[store] ?: notStubbed("stock")
+        if (stockRows.isEmpty()) notStubbed("stock")
+        val all = stockRows[store].orEmpty()
         return page(all, offset, limit)
     }
 

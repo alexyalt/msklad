@@ -49,7 +49,9 @@
     <string name="result_idle">Сканируйте или введите код товара</string>
     <string name="result_idle_detail">В базе %1$d товаров с положительным остатком.</string>
     <string name="added_title">%1$s — %2$s</string>
-    <string name="added_detail">%1$s · остаток %2$s → %3$s</string>
+    <string name="added_detail_move">%1$s · на исходном осталось %2$s → перемещено %3$s → на целевом стало %4$s</string>
+    <string name="added_detail_supply">%1$s · принято %2$s → на складе стало %3$s</string>
+    <string name="added_detail_loss">%1$s · списано %2$s → на складе осталось %3$s</string>
     <string name="store_items_title">Позиции: %1$s</string>
     <string name="store_search_hint">Поиск: код или часть названия</string>
     <string name="store_empty">На этом складе нет позиций с остатком</string>

@@ -26,6 +26,8 @@ Retrofit 2 + Gson + OkHttp, CameraX + ML Kit barcode, корутины + StateFl
 | `data` | `SyncEngine.kt` | Порядок выгрузки журнала: типы строго О → С → П, позиции документа читаются один раз, пачки по `BatchPlanner`, перечитывание и подтверждение только реально доехавшего, обрыв только по `abortsBatch` |
 | `data` | `OfflineStore.kt` | Обвязка локальной базы над `Prefs`: снимок остатков, очередь неотправленных позиций, резолвнутые документы, итог синхронизации |
 | `data` | `OfflineCodec.kt` | Формат базы: снимок ⇄ JSON, защита от `null` с диска, перенос данных 1.7.0 (`planMigration`) |
+| `data` | `StockDirectory.kt` | Тяжёлый справочник 1.11.0 «остатки по складам» и вся номенклатура: `StockItem`, `StockDirectory` (поиск по индексу, многословный), `StockDirectoryQuery.storesFor` (склады позиции и живой остаток исходного и целевого склада) |
+| `data` | `StockStore.kt` | Хранилище справочника в отдельном `Prefs`-файле `stock_directory`; с диска читается один раз в фоне |
 | `data` | `Prefs.kt`, `AndroidPrefs.kt` | Прослойка над `SharedPreferences` (в тестах — `MapPrefs`) и фабрика `offlineStore(context)` |
 | `data` | `OfflineModels.kt` | `DocumentType`, `DocInfo`, `OfflineItem`, `PendingLine`, `OfflineSnapshot` |
 | `data` | `OperationLog.kt`, `OperationLogStore.kt` | Файловый журнал операций за 3 суток (`filesDir/operations.log`): компактные строки время/тип П-О-С/склады/код/количество/событие, чистка старых записей |
@@ -129,6 +131,20 @@ Retrofit 2 + Gson + OkHttp, CameraX + ML Kit barcode, корутины + StateFl
 подтверждением; с 1.6.0 очищает и очередь офлайн-сканов (`OfflineStore.clearPending()`), снимая ошибки
 синхронизации — после этого офлайн можно выключить. Документы в МойСклад и загруженные остатки не трогает.
 
+## Тяжёлый справочник «остатки по складам» (1.11.0)
+
+Отдельный от снимка двух складов: снимок ([OfflineSnapshot]) лёгкий и грузится часто, справочник — весь отчёт
+`report/stock/bystore` плюс вся номенклатура (`entity/assortment`: код, штрихкоды, название, артикул) — грузится только
+кнопкой «Загрузить остатки по складам» в настройках и лежит в `StockStore` (файл `stock_directory`), в памяти — `MainViewModel.stockDirectory`.
+
+- `DocumentRepository.loadStockDirectory` — постранично тянет оба списка и склеивает по `meta.href` позиции; нулевые остатки
+  в `StockItem.stores` не попадают, склад без имени в отчёте добирается `entity/store/{id}`.
+- Переключатель «Универсальный поиск по складам» (`Settings.stockSearchEnabled`, сохраняется сразу) показывает на главном
+  экране лупу в строке П·О·С (окно `dialog_stock_search.xml`: поиск по коду, штрихкоду, артикулу и названию, нажатие копирует
+  код в поле ввода) и лупу у поля кода (панель `stockPanel`: все склады позиции; для исходного и целевого склада перемещения
+  количество = остаток отчёта + журнал, как в `OfflineSnapshot.liveItems`).
+- Включение переключателя при пустом справочнике сразу запускает загрузку.
+
 ## Внешние зависимости
 
 - МойСклад JSON API 1.2 (`https://api.moysklad.ru/api/remap/1.2/`), Basic auth, лимит 2 запроса/сек
@@ -160,6 +176,10 @@ Retrofit 2 + Gson + OkHttp, CameraX + ML Kit barcode, корутины + StateFl
 
 ## Журнал изменений архитектуры
 
+- 1.11.0 — тяжёлый справочник «остатки по складам» (`StockDirectory.kt`, `StockStore.kt`, `MainViewModel.stockDirectory`),
+  загрузка `report/stock/bystore` + `entity/assortment` (`DocumentRepository.loadStockDirectory`), универсальный поиск
+  (`dialog_stock_search.xml`), панель складов позиции (`stockPanel`) с живым остатком исходного и целевого склада,
+  переключатель в настройках (`Settings.stockSearchEnabled`).
 - 1.10.1 — `MainViewModel.shared(app)`: один экземпляр модели на приложение, им пользуются
   `MainActivity` и `SettingsActivity`; «Загрузить базу» и «Отправить» живут в настройках (раздел
   «Синхронизация с сервером»), перед запросом `SettingsViewModel.remember()` сохраняет поля формы;

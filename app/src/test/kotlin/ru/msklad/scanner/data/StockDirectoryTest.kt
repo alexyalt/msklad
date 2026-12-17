@@ -115,6 +115,16 @@ class StockDirectoryTest {
         assertNull(directory.find("неизвестный"))
     }
 
+    @Test
+    fun `find по имени сначала ищет точное совпадение названия`() {
+        val short = item(productHref("p1"), name = "Ручка", code = "1")
+        val long = item(productHref("p2"), name = "Ручка синяя", code = "2")
+        val directory = dir(long, short)
+
+        assertEquals(short, directory.find("Ручка"))
+        assertEquals(long, directory.find("ручка синяя"))
+    }
+
     // ------------------------------------------------------------ склады позиции
 
     @Test
@@ -375,6 +385,36 @@ class StockDirectoryTest {
         assertNotNull(directory.stores.firstOrNull { it.href == storeHref("s1") })
         assertNotNull(directory.stores.firstOrNull { it.href == storeHref("s2") })
         assertNotNull(directory.stores.firstOrNull { it.href == storeHref("s3") })
+    }
+
+    @Test
+    fun `загрузка читает больше тысячи позиций постранично`() = runTest {
+        val api = FakeMoySkladApi()
+        for (n in 1..1001) {
+            api.withAssortmentRow(
+                assortmentRow(productHref("p$n"), name = "Товар $n", code = "%05d".format(n))
+            )
+        }
+        api.withByStoreRow(byStoreRow(productHref("p1"), "product", "s1" to 1.0))
+
+        val directory = DocumentRepository(api).loadStockDirectory()
+
+        assertEquals(1001, directory.items.size)
+        assertEquals("Товар 1001", directory.items.first { it.href == productHref("p1001") }.name)
+        assertEquals(1.0, directory.items.first { it.href == productHref("p1") }.stores.getValue(storeHref("s1")), 1e-9)
+    }
+
+    @Test
+    fun `отрицательный остаток не попадает в карточку товара`() = runTest {
+        val api = FakeMoySkladApi()
+            .withByStoreRow(byStoreRow(productHref("p1"), "product", "s1" to 4.0, "s2" to -2.0))
+            .withAssortmentRow(assortmentRow(productHref("p1"), name = "Карандаш", code = "00001"))
+
+        val directory = DocumentRepository(api).loadStockDirectory()
+
+        val stores = directory.items.single().stores
+        assertEquals(1.0, stores.getValue(storeHref("s1")) / 4.0, 1e-9)
+        assertFalse(stores.containsKey(storeHref("s2")))
     }
 
     @Test

@@ -56,7 +56,8 @@ data class StockDirectory(
         idx.byBarcode[key]?.let { return it }
         idx.byCode[key]?.let { return it }
         idx.byArticle[key]?.let { return it }
-        return items.firstOrNull { normalizeCode(it.name).contains(key) }
+        return items.firstOrNull { normalizeCode(it.name) == key }
+            ?: items.firstOrNull { normalizeCode(it.name).contains(key) }
     }
 
     /**

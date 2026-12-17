@@ -33,6 +33,17 @@
             android:maxLines="1"
             android:textColor="@color/text_secondary"
             android:textSize="11sp" />
+
+        <!-- Остатки по складам в окне поиска: по строке на склад (только нижний уровень иерархии). -->
+        <TextView
+            android:id="@+id/rowStores"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:lineSpacingExtra="1dp"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <TextView

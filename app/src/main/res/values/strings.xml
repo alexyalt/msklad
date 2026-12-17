@@ -25,9 +25,9 @@
     <string name="quantity_minus">−</string>
     <string name="quantity_plus">+</string>
     <string name="submit_button">ВВОД</string>
-    <string name="scanner_on">Выкл.</string>
-    <string name="scanner_off">Вкл.</string>
-    <string name="scanner_is_off">Сканер выключен — вводите код вручную</string>
+    <!-- Кнопка-иконка сканера в строке П·О·С: подпись — действие по нажатию. -->
+    <string name="scanner_turn_on">Включить сканер</string>
+    <string name="scanner_turn_off">Выключить сканер</string>
     <string name="camera_denied">Нет доступа к камере. Код можно ввести вручную.</string>
     <string name="camera_failed">Не удалось запустить камеру</string>
     <string name="load_base">Загрузить базу</string>
@@ -41,6 +41,8 @@
     <string name="fill_loss_done_title">В списание добавлено позиций: %1$d</string>
     <string name="fill_loss_done_detail">Остатки исходного склада перенесены в журнал списания</string>
     <string name="clear_button">Очистить</string>
+    <string name="clear_journal_title">Очистить журнал?</string>
+    <string name="clear_journal_confirm">Все строки журнала будут удалены. Неотправленные строки будут потеряны.</string>
     <string name="export_button">Выгрузить</string>
     <string name="journal_title">Журнал · %1$d</string>
     <string name="journal_title_empty">Журнал</string>
@@ -138,6 +140,14 @@
     <!-- Настройки, печать и изредка нужные подписи: используются неизменёнными экранами
          1.7.0 (SettingsActivity, LabelActivity) и разметкой activity_settings.xml. -->
     <string name="app_version">Версия приложения: %1$s</string>
+    <!-- 1.11.0: остатки по складам и универсальный поиск -->
+    <string name="stock_section_title">Остатки по складам</string>
+    <string name="stock_search_switch">Универсальный поиск по складам</string>
+    <string name="stock_search_helper">При включении скачиваются остатки по складам и вся номенклатура — в строке П · О · С появляется лупа поиска. При выключении скачанная база удаляется.</string>
+    <string name="network_loading_stock">Загрузка остатков по складам: запросы к серверу…</string>
+    <string name="status_stock_loading">Загружаем остатки по складам…</string>
+    <string name="stock_loaded_title">Остатки по складам загружены</string>
+    <string name="stock_loaded_detail">Позиций: %1$d · складов: %2$d</string>
     <string name="doc_supply_title">Оприходование</string>
     <string name="doc_loss_title">Списание</string>
     <string name="move_number_or_id">Номер или ID перемещения</string>
@@ -162,4 +172,20 @@
     <string name="label_search">Найти название товара</string>
     <string name="label_count_hint">Количество (по умолчанию 1)</string>
     <string name="label_print">Печать</string>
+
+    <!-- Универсальный поиск по складам (1.11.0): лупа в строке П·О·С, лупа у поля кода, панель складов. -->
+    <string name="stock_search_button">Поиск по складам</string>
+    <string name="stock_search_title">Поиск по складам</string>
+    <string name="stock_search_hint">Код, штрихкод, артикул или название</string>
+    <string name="code_stock_button">Склады позиции</string>
+    <string name="stock_panel_code">код %1$s</string>
+    <string name="stock_panel_article">арт. %1$s</string>
+    <string name="stock_panel_source">%1$s (исходный) — %2$s</string>
+    <string name="stock_panel_target">%1$s (целевой) — %2$s</string>
+    <string name="stock_panel_line">%1$s — %2$s</string>
+    <string name="stock_panel_empty">На складах нет остатков этой позиции</string>
+    <string name="stock_panel_unknown_store">Склад</string>
+    <string name="stock_panel_need_code">Сначала введите код или выберите позицию</string>
+    <string name="stock_panel_not_found">Позиция «%1$s» не найдена в справочнике остатков</string>
+    <string name="stock_directory_empty">Справочник остатков не загружен. Загрузите его в настройках.</string>
 </resources>

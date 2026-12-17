@@ -251,6 +251,31 @@
             android:textSize="14sp"
             android:visibility="gone" />
 
+        <!-- Остатки по складам (1.11.0): один переключатель. Включили — качается база остатков и номенклатуры,
+             выключили — база удаляется. -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="@string/stock_section_title"
+            android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/stockSearchSwitch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:minHeight="48dp"
+            android:text="@string/stock_search_switch"
+            android:textSize="16sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/stock_search_helper"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="@color/text_secondary" />
+
         <!-- Результат последней синхронизации офлайн-режима (запускается переключателем на экране сканирования). -->
         <TextView
             android:layout_width="match_parent"

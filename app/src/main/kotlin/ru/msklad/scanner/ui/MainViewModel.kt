@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ru.msklad.scanner.R
 import ru.msklad.scanner.api.ApiException
 import ru.msklad.scanner.api.ApiFactory
@@ -29,8 +30,11 @@ import ru.msklad.scanner.data.OperationLog
 import ru.msklad.scanner.data.OperationRecord
 import ru.msklad.scanner.data.operationLog
 import ru.msklad.scanner.data.offlineStore
+import ru.msklad.scanner.data.stockStore
 import ru.msklad.scanner.data.Settings
 import ru.msklad.scanner.data.SettingsStore
+import ru.msklad.scanner.data.StockDirectory
+import ru.msklad.scanner.data.StockItem
 import ru.msklad.scanner.data.StockGuard
 import ru.msklad.scanner.data.StorePicker
 import ru.msklad.scanner.data.SyncEngine
@@ -61,6 +65,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val settingsStore = SettingsStore(app)
     private val store = offlineStore(app)
+    private val stockDirectoryStore = stockStore(app)
     private val opLog: OperationLog = operationLog(app)
     private var settings: Settings = settingsStore.load()
 
@@ -82,8 +87,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _status = MutableStateFlow("")
     val status: StateFlow<String> = _status
 
-    private val _scannerOn = MutableStateFlow(true)
+    /** Сканер (камера) по умолчанию выключен: на экране только кнопка «Вкл.», журнал занимает весь остаток. */
+    private val _scannerOn = MutableStateFlow(false)
     val scannerOn: StateFlow<Boolean> = _scannerOn
+
+    /**
+     * Тяжёлый справочник «остатки по складам» (1.11.0): грузится только по кнопке в
+     * настройках. С диска читается один раз на старте в фоне, дальше — только из памяти.
+     */
+    private val _stockDirectory = MutableStateFlow(StockDirectory())
+    val stockDirectory: StateFlow<StockDirectory> = _stockDirectory
+
+    /** Переключатель «Универсальный поиск по складам» из настроек. */
+    private val _stockSearchEnabled = MutableStateFlow(settings.stockSearchEnabled)
+    val stockSearchEnabled: StateFlow<Boolean> = _stockSearchEnabled
 
     private val _lastSyncAt = MutableStateFlow(store.lastSyncAt())
     val lastSyncAt: StateFlow<Long> = _lastSyncAt
@@ -132,6 +149,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         refreshResult()
+        // Справочник тяжёлый: БД не должна ждать его при старте. Читаем с диска в фоне и держим в памяти.
+        viewModelScope.launch(Dispatchers.IO) {
+            val directory = runCatching { stockDirectoryStore.load() }.getOrNull()
+            if (directory != null && directory.hasData) {
+                _stockDirectory.value = directory
+            } else if (_stockSearchEnabled.value) {
+                // Переключатель включён, а справочника нет (например, обновился формат) — качаем заново.
+                withContext(Dispatchers.Main) { loadStockDirectory() }
+            }
+        }
     }
 
     fun settings(): Settings = settings
@@ -139,6 +166,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Настройки могли поменяться на другом экране — перечитываем при возврате. */
     fun reload() {
         settings = settingsStore.load()
+        _stockSearchEnabled.value = settings.stockSearchEnabled
         _docs.value = store.loadDocs()
         _snapshot.value = store.load()
     }
@@ -146,6 +174,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setDocType(type: DocumentType) {
         _docType.value = type
     }
+
+    /**
+     * Переключатель «Универсальный поиск по складам» в настройках: сохраняем сразу его, а не только
+     * по «Начать» — иначе уход с экрана настроек без «Начать» тихо терял бы переключатель.
+     */
+    fun setStockSearchEnabled(enabled: Boolean) {
+        if (settings.stockSearchEnabled == enabled) return
+        settings = settings.copy(stockSearchEnabled = enabled)
+        settingsStore.save(settings)
+        _stockSearchEnabled.value = enabled
+        if (!enabled) {
+            // Выключили — скачанная база остатков и номенклатуры удаляется.
+            _stockDirectory.value = StockDirectory()
+            viewModelScope.launch(Dispatchers.IO) { stockDirectoryStore.clear() }
+        }
+    }
+
+    /** Позиция тяжёлого справочника по тому, что введено в поле кода (штрихкод, код, артикул, название). */
+    fun findStockItem(query: String): StockItem? = _stockDirectory.value.find(query)
 
     fun setScannerOn(on: Boolean) {
         _scannerOn.value = on
@@ -403,6 +450,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     title = app.getString(R.string.base_loaded_title),
                     detail = app.getString(R.string.base_loaded_detail, base.sourceName, base.targetName),
                     extra = app.getString(R.string.base_loaded_count, base.items.size),
+                    highlight = Highlight.SUCCESS,
+                )
+                _sounds.trySend(Sound.SUCCESS)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failTask(e)
+            } finally {
+                stopNetworkTask()
+                _status.value = ""
+                _busy.value = false
+            }
+        }
+    }
+
+    /**
+     * Тяжёлая загрузка по запросу из настроек: отчёт «Остатки по складам» и вся номенклатура.
+     *
+     * Отдельно от [loadBase]: снимок двух складов перемещения лёгкий и грузится часто, а этот справочник —
+     * редко и по кнопке. После загрузки лежит в памяти и в [StockStore] и с диска больше не перечитывается
+     * до следующего запуска приложения.
+     */
+    fun loadStockDirectory() {
+        if (_busy.value) return
+        val repo = repository() ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            val app = getApplication<Application>()
+            startNetworkTask(app.getString(R.string.network_loading_stock))
+            try {
+                _status.value = app.getString(R.string.status_stock_loading)
+                // Разбор тысяч строк — не для главного потока: и сеть, и склейка ответов идут в IO.
+                val directory = withContext(Dispatchers.IO) {
+                    repo.loadStockDirectory { text -> _status.value = text }
+                }
+                if (!settings.stockSearchEnabled) {
+                    // Переключатель успели выключить во время загрузки — базу не сохраняем.
+                    withContext(Dispatchers.IO) { stockDirectoryStore.clear() }
+                    _stockDirectory.value = StockDirectory()
+                    return@launch
+                }
+                _stockDirectory.value = directory
+                withContext(Dispatchers.IO) { stockDirectoryStore.save(directory) }
+                val time = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(directory.savedAt))
+                _result.value = ResultView(
+                    title = app.getString(R.string.stock_loaded_title),
+                    detail = app.getString(R.string.stock_loaded_detail, directory.items.size, directory.stores.size),
+                    extra = time,
                     highlight = Highlight.SUCCESS,
                 )
                 _sounds.trySend(Sound.SUCCESS)

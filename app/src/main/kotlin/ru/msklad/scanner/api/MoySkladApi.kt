@@ -89,4 +89,25 @@ interface MoySkladApi {
         @Query("offset") offset: Int = 0,
         @Query("limit") limit: Int = 1000,
     ): JsonObject
+
+    /**
+     * Склады (`entity/store`) постранично: `meta.href` и `name` — для справочника «остатки по складам».
+     *
+     * Отчёт `report/stock/bystore` (все склады одной таблицей) не используем: сервер собирает его
+     * ~13 с на страницу по 1000 позиций даже на 3000 товарах, и загрузка справочника упиралась в
+     * таймаут чтения («Нет связи с сервером»). Остатки по каждому складу берём тем же отчётом
+     * `report/stock/all` с фильтром `store=<ссылка>` ([stock]), что и загрузка базы перемещения.
+     */
+    @GET("entity/store")
+    suspend fun stores(
+        @Query("offset") offset: Int = 0,
+        @Query("limit") limit: Int = 1000,
+    ): JsonObject
+
+    /** Вся номенклатура постранично, без фильтра: код, артикул, штрихкоды, название, единица измерения. */
+    @GET("entity/assortment")
+    suspend fun assortmentPage(
+        @Query("offset") offset: Int = 0,
+        @Query("limit") limit: Int = 1000,
+    ): JsonObject
 }

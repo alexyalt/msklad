@@ -91,12 +91,21 @@
             android:src="@drawable/ic_settings" />
     </LinearLayout>
 
-    <com.google.android.material.button.MaterialButtonToggleGroup
-        android:id="@+id/docToggle"
+    <!-- Строка П · О · С; справа от неё одна лупа — поиск по складам (видна при включённом переключателе в настройках),
+         за ней кнопка сканера. Лупа открывает всплывающее окно, в основном окне ничего не раскрывается. -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
+        android:layout_marginEnd="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+    <com.google.android.material.button.MaterialButtonToggleGroup
+        android:id="@+id/docToggle"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
         app:checkedButton="@id/docMove"
         app:selectionRequired="true"
         app:singleSelection="true">
@@ -129,42 +138,46 @@
             android:textSize="16sp" />
     </com.google.android.material.button.MaterialButtonToggleGroup>
 
+        <ImageButton
+            android:id="@+id/stockSearchButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/stock_search_button"
+            android:padding="12dp"
+            android:src="@drawable/ic_search"
+            android:visibility="gone" />
+
+        <!-- Вкл./выкл. сканера: правый край строки П·О·С. Иконка показывает действие:
+             выкл. → камера (нажать, чтобы включить), вкл. → перечёркнутая камера (выключить). -->
+        <ImageButton
+            android:id="@+id/scannerToggle"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/scanner_turn_on"
+            android:padding="12dp"
+            android:src="@drawable/ic_camera" />
+    </LinearLayout>
+
+    <!-- Кадр камеры: виден только при включённом сканере (переключатель — в строке П·О·С).
+         При выключенном кадр скрыт целиком: разметка уходит вверх, журнал занимает место. -->
     <FrameLayout
         android:id="@+id/cameraFrame"
         android:layout_width="match_parent"
-        android:layout_height="190dp"
+        android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
         android:layout_marginTop="8dp"
         android:layout_marginEnd="12dp"
-        android:background="@color/black">
+        android:visibility="gone">
 
         <androidx.camera.view.PreviewView
             android:id="@+id/previewView"
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
-
-        <TextView
-            android:id="@+id/cameraHint"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:padding="12dp"
-            android:text="@string/scanner_is_off"
-            android:textColor="@color/white"
-            android:visibility="gone" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/scannerToggle"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:layout_gravity="end|top"
-            android:layout_margin="8dp"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:minWidth="0dp"
-            android:text="@string/scanner_on"
-            android:textSize="12sp" />
+            android:layout_height="190dp"
+            android:background="@color/black" />
     </FrameLayout>
 
     <LinearLayout
@@ -213,7 +226,7 @@
         <FrameLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1">
+            android:layout_weight="2">
 
             <EditText
                 android:id="@+id/codeEdit"
@@ -259,9 +272,10 @@
 
         <EditText
             android:id="@+id/quantityEdit"
-            android:layout_width="60dp"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="2dp"
+            android:layout_weight="1"
             android:gravity="center"
             android:hint="@string/quantity_hint"
             android:imeOptions="actionDone"
@@ -286,15 +300,19 @@
             android:text="@string/quantity_plus"
             android:textSize="20sp" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/submitButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:minWidth="0dp"
-            android:text="@string/submit_button"
-            android:textSize="13sp" />
     </LinearLayout>
+
+    <!-- Кнопка ручного ввода — отдельной строкой под полями кода и количества. -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/submitButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="6dp"
+        android:layout_marginEnd="12dp"
+        android:minWidth="0dp"
+        android:text="@string/submit_button"
+        android:textSize="14sp" />
 
     <LinearLayout
         android:layout_width="match_parent"

@@ -83,6 +83,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.lossEdit.setText(saved.lossInput)
             binding.printServerEdit.setText(saved.printServer)
             binding.internalBarcodeSwitch.isChecked = saved.internalBarcodesOnly
+            binding.stockSearchSwitch.isChecked = saved.stockSearchEnabled
         }
         binding.versionText.text =
             getString(R.string.app_version, packageManager.getPackageInfo(packageName, 0).versionName)
@@ -91,6 +92,14 @@ class SettingsActivity : AppCompatActivity() {
         binding.downloadLogButton.setOnClickListener { createLogDocument.launch(logFileName()) }
         binding.loadBaseButton.setOnClickListener { startRemote { main.loadBase() } }
         binding.sendButton.setOnClickListener { startRemote { main.sync() } }
+        // Единственное управление справочником — переключатель. Сохраняется сразу (возврат в сканер не требует
+        // «Начать»). Включили — скачиваем базу остатков и номенклатуры, выключили — она удаляется.
+        binding.stockSearchSwitch.setOnCheckedChangeListener { _, checked ->
+            main.setStockSearchEnabled(checked)
+            if (checked && !main.stockDirectory.value.hasData) {
+                startRemote { main.loadStockDirectory() }
+            }
+        }
 
         cachedDocs.putAll(viewModel.cachedDocs())
         for (type in DocumentType.values()) setupDocRow(type)
@@ -328,6 +337,7 @@ class SettingsActivity : AppCompatActivity() {
             lossInput = binding.lossEdit.text?.toString().orEmpty().trim(),
             internalBarcodesOnly = binding.internalBarcodeSwitch.isChecked,
             batchSize = saved.batchSize,
+            stockSearchEnabled = binding.stockSearchSwitch.isChecked,
         )
     }
 

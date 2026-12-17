@@ -105,4 +105,32 @@ class BarcodeBaseLoadTest {
 
         assertTrue(stages.any { it.contains("штрихкод") && it.contains("1") })
     }
+
+    @Test
+    fun `несколько товаров пачки читаются одним фильтром - id повторяется в каждом условии`() = runTest {
+        for (n in 5..7) api.withStockRow(storeA, stockRow(storeA, n, 1.0))
+        api.withCard("product", card(5, "2000000000015"))
+        api.withCard("product", card(6, "2000000000016"))
+        api.withCard("product", card(7, "2000000000017"))
+
+        val base = repository.loadBase(move)
+
+        assertEquals(
+            listOf("2000000000015", "2000000000016", "2000000000017"),
+            base.items.map { it.barcode },
+        )
+    }
+
+    @Test
+    fun `отказ сервера на фильтр штрихкодов не валит загрузку базы`() = runTest {
+        api.withStockRow(storeA, stockRow(storeA, 8, 2.0))
+        api.withCard("product", card(8, "2000000000018"))
+        api.documentsFailure = 412
+
+        val base = repository.loadBase(move)
+
+        assertEquals(1, base.items.size)
+        assertEquals(2.0, base.items.single().sourceQty, 1e-9)
+        assertTrue(base.items.single().allBarcodes.isEmpty())
+    }
 }

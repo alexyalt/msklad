@@ -187,8 +187,9 @@ class DocumentRepository(private val api: MoySkladApi) {
      * поэтому без этого сканер в офлайне не находит товар по этикетке. Берём только первый
      * штрихкод карточки — остальные нужны лишь для печати и раздувают снимок.
      *
-     * Карточки читаются пачками по `filter=id=...` (несколько UUID через `;`): по одному запросу
+     * Карточки читаются пачками по `filter=id=<uuid1>;id=<uuid2>;...` (каждый id — отдельным условием): по одному запросу
      * на товар при лимите 2 запроса в секунду загрузка базы с тысячами позиций шла бы минутами.
+     * Голый UUID после `;` без `id=` сервер не разбирает — 412 «Ошибка разбора фильтра ... отсутствует оператор».
      */
     private suspend fun fillBarcodes(items: List<OfflineItem>, onStage: (String) -> Unit): List<OfflineItem> {
         val missing = items.filter { it.allBarcodes.isEmpty() }
@@ -200,11 +201,12 @@ class DocumentRepository(private val api: MoySkladApi) {
             for (chunk in group.chunked(BARCODE_BATCH)) {
                 val ids = chunk.mapNotNull { uuidOf(it.href) }.distinct()
                 if (ids.isNotEmpty()) {
+                    val filter = ids.joinToString(";") { "id=$it" }
                     val rows = try {
-                        api.documents(type, "id=" + ids.joinToString(";"), null, BARCODE_BATCH).rows()
+                        api.documents(type, filter, null, BARCODE_BATCH).rows()
                     } catch (e: retrofit2.HttpException) {
-                        // 400 на фильтр — не повод валить загрузку базы: остальные данные уже есть.
-                        if (e.code() == 400 || e.code() == 404) emptyList() else throw e
+                        // 400/404/412 на фильтр — не повод валить загрузку базы: остальные данные уже есть.
+                        if (e.code() == 400 || e.code() == 404 || e.code() == 412) emptyList() else throw e
                     }
                     for (row in rows) {
                         val href = row.href() ?: continue

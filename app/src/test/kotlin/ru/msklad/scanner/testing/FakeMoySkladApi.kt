@@ -2,6 +2,9 @@ package ru.msklad.scanner.testing
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import okhttp3.ResponseBody.Companion.toResponseBody
+import retrofit2.HttpException
+import retrofit2.Response
 import ru.msklad.scanner.api.MoySkladApi
 import ru.msklad.scanner.api.obj
 import ru.msklad.scanner.api.str
@@ -42,6 +45,9 @@ class FakeMoySkladApi : MoySkladApi {
 
     /** Документ, который отдаёт `document()`; null — метод в этом тесте не ожидается. */
     var documentBody: JsonObject? = null
+
+    /** Если задано — `documents()` отвечает этой ошибкой HTTP (как сервер на плохой фильтр). */
+    var documentsFailure: Int? = null
 
     /** Строки отчёта остатков по href склада (для проверки загрузки базы и штрихкодов). */
     private val stockRows = mutableMapOf<String, MutableList<JsonObject>>()
@@ -144,6 +150,9 @@ class FakeMoySkladApi : MoySkladApi {
         expand: String?,
         limit: Int,
     ): JsonObject {
+        documentsFailure?.let { code ->
+            throw HttpException(Response.error<JsonObject>(code, "Ошибка фильтрации".toResponseBody()))
+        }
         val all = cardRows[type] ?: notStubbed("documents")
         val ids = filter.removePrefix("id=").split(';').filter { it.isNotBlank() }.toSet()
         val filtered = if (filter.startsWith("id=")) {

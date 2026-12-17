@@ -43,6 +43,20 @@ class FakeMoySkladApi : MoySkladApi {
     /** Документ, который отдаёт `document()`; null — метод в этом тесте не ожидается. */
     var documentBody: JsonObject? = null
 
+    /** Строки отчёта остатков по href склада (для проверки загрузки базы и штрихкодов). */
+    private val stockRows = mutableMapOf<String, MutableList<JsonObject>>()
+
+    /** Карточки товаров по типу сущности (`product`, `variant`) для пакетного чтения штрихкодов. */
+    private val cardRows = mutableMapOf<String, MutableList<JsonObject>>()
+
+    fun withStockRow(storeHref: String, row: JsonObject): FakeMoySkladApi = apply {
+        stockRows.getOrPut(storeHref) { mutableListOf() } += row
+    }
+
+    fun withCard(type: String, card: JsonObject): FakeMoySkladApi = apply {
+        cardRows.getOrPut(type) { mutableListOf() } += card
+    }
+
     // ------------------------------------------------------------ подготовка
 
     /** Добавляет строку в документ. Повторный вызов с тем же href — это две строки одного товара. */
@@ -129,7 +143,16 @@ class FakeMoySkladApi : MoySkladApi {
         filter: String,
         expand: String?,
         limit: Int,
-    ): JsonObject = notStubbed("documents")
+    ): JsonObject {
+        val all = cardRows[type] ?: notStubbed("documents")
+        val ids = filter.removePrefix("id=").split(';').filter { it.isNotBlank() }.toSet()
+        val filtered = if (filter.startsWith("id=")) {
+            all.filter { cardId(it) in ids }
+        } else {
+            all
+        }
+        return page(filtered, 0, limit)
+    }
 
     override suspend fun uoms(limit: Int): JsonObject = notStubbed("uoms")
 
@@ -140,7 +163,11 @@ class FakeMoySkladApi : MoySkladApi {
         groupBy: String?,
         offset: Int,
         limit: Int,
-    ): JsonObject = notStubbed("stock")
+    ): JsonObject {
+        val store = filter.removePrefix("store=")
+        val all = stockRows[store] ?: notStubbed("stock")
+        return page(all, offset, limit)
+    }
 
     // ------------------------------------------------------------ служебное
 
@@ -193,6 +220,19 @@ class FakeMoySkladApi : MoySkladApi {
             addProperty("quantity", quantity)
         }
     }
+
+    private fun cardId(card: JsonObject): String =
+        card.obj("meta")?.str("href").orEmpty().substringBefore('?').substringAfterLast('/')
+
+    private fun page(rows: List<JsonObject>, offset: Int, limit: Int): JsonObject =
+        JsonObject().apply {
+            add(
+                "rows",
+                JsonArray().apply {
+                    rows.drop(offset).take(limit).forEach { add(it.deepCopy()) }
+                },
+            )
+        }
 
     private fun notStubbed(method: String): Nothing =
         throw IllegalStateException("FakeMoySkladApi.$method не ожидался в этом тесте")

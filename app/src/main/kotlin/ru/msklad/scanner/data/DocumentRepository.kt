@@ -136,7 +136,7 @@ class DocumentRepository(private val api: MoySkladApi) {
      * В базу попадают только товары с положительным остатком: в рабочей базе тысячи товаров
      * и несколько складов, тянуть всю номенклатуру ради сканера бессмысленно и дорого.
      */
-    suspend fun loadBase(move: DocInfo): BaseLoad = apiCall {
+    suspend fun loadBase(move: DocInfo, onStage: (String) -> Unit = {}): BaseLoad = apiCall {
         val target = move.target
             ?: throw ApiException("В перемещении не указан склад-получатель")
         val sourceRows = stockRows(move.store.href)
@@ -178,8 +178,59 @@ class DocumentRepository(private val api: MoySkladApi) {
         BaseLoad(
             sourceName = move.store.name,
             targetName = target.name,
-            items = items.values.toList(),
+            items = fillBarcodes(items.values.toList(), onStage),
         )
+    }
+
+    /**
+     * Дописывает первый штрихкод из карточки товара: в отчёте `report/stock/all` штрихкодов нет,
+     * поэтому без этого сканер в офлайне не находит товар по этикетке. Берём только первый
+     * штрихкод карточки — остальные нужны лишь для печати и раздувают снимок.
+     *
+     * Карточки читаются пачками по `filter=id=...` (несколько UUID через `;`): по одному запросу
+     * на товар при лимите 2 запроса в секунду загрузка базы с тысячами позиций шла бы минутами.
+     */
+    private suspend fun fillBarcodes(items: List<OfflineItem>, onStage: (String) -> Unit): List<OfflineItem> {
+        val missing = items.filter { it.allBarcodes.isEmpty() }
+        if (missing.isEmpty()) return items
+
+        val found = HashMap<String, String>()
+        var processed = 0
+        for ((type, group) in missing.groupBy { it.metaType.ifBlank { "product" } }) {
+            for (chunk in group.chunked(BARCODE_BATCH)) {
+                val ids = chunk.mapNotNull { uuidOf(it.href) }.distinct()
+                if (ids.isNotEmpty()) {
+                    val rows = try {
+                        api.documents(type, "id=" + ids.joinToString(";"), null, BARCODE_BATCH).rows()
+                    } catch (e: retrofit2.HttpException) {
+                        // 400 на фильтр — не повод валить загрузку базы: остальные данные уже есть.
+                        if (e.code() == 400 || e.code() == 404) emptyList() else throw e
+                    }
+                    for (row in rows) {
+                        val href = row.href() ?: continue
+                        val first = firstBarcode(row) ?: continue
+                        found[href] = first
+                    }
+                }
+                processed += chunk.size
+                onStage("Загружаем штрихкоды: $processed из ${missing.size}")
+            }
+        }
+        if (found.isEmpty()) return items
+        return items.map { item ->
+            if (item.allBarcodes.isNotEmpty()) return@map item
+            val first = found[item.href] ?: return@map item
+            item.copy(barcode = first, barcodes = listOf(first))
+        }
+    }
+
+    /** Первый штрихкод карточки товара: массив `barcodes` в порядке карточки, иначе поле `barcode`. */
+    private fun firstBarcode(card: JsonObject): String? =
+        barcodes(card).firstOrNull() ?: card.str("barcode")?.takeIf { it.isNotBlank() }
+
+    private fun uuidOf(href: String): String? {
+        val id = href.substringBefore('?').substringAfterLast('/')
+        return id.takeIf { UUID_REGEX.matches(it) }
     }
 
     private data class StockRow(
@@ -223,6 +274,9 @@ class DocumentRepository(private val api: MoySkladApi) {
         val element = row.get("barcodes") ?: return emptyList()
         if (!element.isJsonArray) return emptyList()
         return element.asJsonArray.mapNotNull { item ->
+            if (item.isJsonPrimitive) {
+                return@mapNotNull runCatching { item.asString }.getOrNull()?.takeIf { it.isNotBlank() }
+            }
             val obj = item.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
             BARCODE_FIELDS.firstNotNullOfOrNull { obj.str(it)?.takeIf(String::isNotBlank) }
         }.distinct()
@@ -477,6 +531,7 @@ class DocumentRepository(private val api: MoySkladApi) {
         const val PAGE_LIMIT = 1000
         const val MAX_PAGES = 50
         const val UOM_LIMIT = 1000
+        const val BARCODE_BATCH = 50
         const val DEFAULT_UOM = "шт"
         const val RATE_LIMIT_RETRIES = 3
         const val RATE_LIMIT_PAUSE_MS = 1000L

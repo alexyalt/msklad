@@ -293,7 +293,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _status.value = getApplication<Application>().getString(R.string.status_checking)
                     checkDeliveryInternal(repo, silent = true)
                 }
-                val base = repo.loadBase(move)
+                val base = repo.loadBase(move) { text -> _status.value = text }
                 val snapshot = _snapshot.value
                 val updated = snapshot.copy(
                     sourceName = base.sourceName,

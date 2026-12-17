@@ -542,7 +542,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app), SyncHost {
     override val currentSettings: Settings get() = settings
     override val currentSnapshot: OfflineSnapshot get() = _snapshot.value
     override val currentDocs: Map<DocumentType, DocInfo> get() = _docs.value
-    override val lastSyncAt: Long get() = _lastSyncAt.value
+    override val currentLastSyncAt: Long get() = _lastSyncAt.value
 
     override fun saveDocs(docs: Map<DocumentType, DocInfo>) {
         _docs.value = docs
@@ -596,7 +596,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app), SyncHost {
         _sounds.trySend(Sound.ERROR)
     }
 
-    override fun failTask(e: Exception) {
+    private fun failTask(e: Exception) {
         val message = (e as? ApiException)?.message
             ?: e.message
             ?: e::class.java.simpleName

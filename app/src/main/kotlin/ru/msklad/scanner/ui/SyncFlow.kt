@@ -25,7 +25,7 @@ interface SyncHost {
     val currentSettings: Settings
     val currentSnapshot: OfflineSnapshot
     val currentDocs: Map<DocumentType, DocInfo>
-    val lastSyncAt: Long
+    val currentLastSyncAt: Long
 
     fun save(snapshot: OfflineSnapshot)
     fun saveDocs(docs: Map<DocumentType, DocInfo>)
@@ -80,7 +80,7 @@ class SyncFlow(
             text.get(R.string.sync_base_line, base.items.size),
             text.get(R.string.sync_route_line, base.sourceName, base.targetName),
         )
-        host.saveLastSync(host.lastSyncAt, summary)
+        host.saveLastSync(host.currentLastSyncAt, summary)
         host.setResult(
             ResultView(
                 title = text.get(R.string.base_loaded_title),
@@ -180,7 +180,7 @@ class SyncFlow(
 
         val already = snapshot.entries.count { it.state == LineState.SENT }
         val view = renderer.outcome(outcome, already)
-        host.saveLastSync(host.lastSyncAt, view.lines)
+        host.saveLastSync(host.currentLastSyncAt, view.lines)
         host.setResult(view.result)
         host.sound(if (view.success) Sound.SUCCESS else Sound.ERROR)
         if (outcome.confirmed.isNotEmpty()) host.sound(Sound.SUCCESS)

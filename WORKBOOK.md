@@ -542,3 +542,14 @@
 - Ветка `feat/1.11.0-stock-search` слита в `main` (PR #10), тег `v1.12.0`, релиз «Версия 1.12.0»
   с `msklad-1.12.0-debug.apk` — APK из артефакта зелёной сборки merge-коммита `main`.
 - После релиза удалены отработавшие ветки `feat/1.11.0-stock-search` и `feat/1.10.0-offline-fixes` (локально и в origin).
+
+## Релиз 1.12.0 (2026-12-18)
+
+Опубликовано: тег `v1.12.0` на merge-коммите `3af6502` (PR #10, ветка `feat/1.11.0-stock-search` слита в `main`
+merge-коммитом), релиз «Версия 1.12.0» с `msklad-1.12.0-debug.apk` — APK из артефакта `msklad-debug-apk` зелёной сборки
+merge-коммита `main` (run 50155801782). versionName / versionCode 1.12.0 / 24 сверены по манифесту APK (pyaxmlparser),
+sha256 APK `af188288…779dac` (29 997 196 байт) совпал с digest ассета. CI на main — success, пре-релиз `latest`
+пересобран CI на docs-коммите.
+
+После релиза удалены ветки `feat/1.11.0-stock-search` и `feat/1.10.0-offline-fixes` (локально и в origin);
+в репозитории осталась одна ветка `main`.

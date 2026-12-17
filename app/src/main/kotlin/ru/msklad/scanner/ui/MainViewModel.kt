@@ -34,11 +34,9 @@ import ru.msklad.scanner.data.stockStore
 import ru.msklad.scanner.data.Settings
 import ru.msklad.scanner.data.SettingsStore
 import ru.msklad.scanner.data.StockDirectory
-import ru.msklad.scanner.data.StockDirectoryQuery
 import ru.msklad.scanner.data.StockItem
 import ru.msklad.scanner.data.StockGuard
 import ru.msklad.scanner.data.StorePicker
-import ru.msklad.scanner.data.StoreStock
 import ru.msklad.scanner.data.SyncEngine
 import ru.msklad.scanner.data.withUom
 import java.text.SimpleDateFormat
@@ -153,8 +151,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refreshResult()
         // Справочник тяжёлый: БД не должна ждать его при старте. Читаем с диска в фоне и держим в памяти.
         viewModelScope.launch(Dispatchers.IO) {
-            val directory = runCatching { stockDirectoryStore.load() }.getOrNull() ?: return@launch
-            if (directory.hasData) _stockDirectory.value = directory
+            val directory = runCatching { stockDirectoryStore.load() }.getOrNull()
+            if (directory != null && directory.hasData) {
+                _stockDirectory.value = directory
+            } else if (_stockSearchEnabled.value) {
+                // Переключатель включён, а справочника нет (например, обновился формат) — качаем заново.
+                withContext(Dispatchers.Main) { loadStockDirectory() }
+            }
         }
     }
 
@@ -181,33 +184,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         settings = settings.copy(stockSearchEnabled = enabled)
         settingsStore.save(settings)
         _stockSearchEnabled.value = enabled
+        if (!enabled) {
+            // Выключили — скачанная база остатков и номенклатуры удаляется.
+            _stockDirectory.value = StockDirectory()
+            viewModelScope.launch(Dispatchers.IO) { stockDirectoryStore.clear() }
+        }
     }
 
     /** Позиция тяжёлого справочника по тому, что введено в поле кода (штрихкод, код, артикул, название). */
     fun findStockItem(query: String): StockItem? = _stockDirectory.value.find(query)
-
-    /**
-     * Все склады, где хранится позиция. Исходный и целевой склады перемещения подставляются из документа
-     * (по ссылке, а без неё — по имени из снимка), чтобы их живой остаток посчитался с учётом журнала.
-     */
-    fun stockStores(item: StockItem): List<StoreStock> {
-        val directory = _stockDirectory.value
-        val snapshot = _snapshot.value
-        val move = _docs.value[DocumentType.MOVE]
-        val sourceHref = StockDirectoryQuery.resolveStore(
-            directory, move?.store?.href, snapshot.sourceName,
-        )
-        val targetHref = StockDirectoryQuery.resolveStore(
-            directory, move?.target?.href, snapshot.targetName,
-        )
-        return StockDirectoryQuery.storesFor(
-            item = item,
-            directory = directory,
-            snapshot = snapshot,
-            sourceHref = sourceHref,
-            targetHref = targetHref,
-        )
-    }
 
     fun setScannerOn(on: Boolean) {
         _scannerOn.value = on
@@ -499,6 +484,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 // Разбор тысяч строк — не для главного потока: и сеть, и склейка ответов идут в IO.
                 val directory = withContext(Dispatchers.IO) {
                     repo.loadStockDirectory { text -> _status.value = text }
+                }
+                if (!settings.stockSearchEnabled) {
+                    // Переключатель успели выключить во время загрузки — базу не сохраняем.
+                    withContext(Dispatchers.IO) { stockDirectoryStore.clear() }
+                    _stockDirectory.value = StockDirectory()
+                    return@launch
                 }
                 _stockDirectory.value = directory
                 withContext(Dispatchers.IO) { stockDirectoryStore.save(directory) }

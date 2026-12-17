@@ -74,6 +74,8 @@ class OfflineCodec(
         if (raw.isNullOrBlank()) return StockDirectory()
         val parsed = runCatching { gson.fromJson(raw, StockDirectory::class.java) }.getOrNull()
             ?: return StockDirectory()
+        // Старый формат (до иерархии складов) содержит лишние родительские склады — перекачаем.
+        if (parsed.schema != StockDirectory.SCHEMA) return StockDirectory()
         return parsed.sanitizedDirectory()
     }
 

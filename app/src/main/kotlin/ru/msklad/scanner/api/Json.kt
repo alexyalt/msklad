@@ -18,4 +18,7 @@ fun JsonObject.rows(): List<JsonObject> =
 
 fun JsonObject.href(): String? = obj("meta")?.str("href")?.substringBefore('?')
 
+/** Родительский склад (`parent.meta.href`): верхние склады в иерархии — только группы. */
+fun JsonObject.parentHref(): String? = obj("parent")?.href()
+
 fun JsonObject.metaType(): String? = obj("meta")?.str("type")

@@ -150,7 +150,7 @@ data class StockDirectory(
         get() = cachedIndex ?: SearchIndex(items).also { cachedIndex = it }
 
     companion object {
-        const val SCHEMA = 1
+        const val SCHEMA = 2
         const val MAX_SEARCH = 100
     }
 }

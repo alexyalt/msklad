@@ -290,11 +290,15 @@ class StockDirectoryTest {
         prefs.putString("directory", "{не json")
         assertFalse(StockStore(prefs).load().hasData)
 
-        prefs.putString("directory", """{"schema":1,"items":[{"href":""},{"href":"x"}]}""")
+        prefs.putString("directory", """{"schema":${StockDirectory.SCHEMA},"items":[{"href":""},{"href":"x"}]}""")
         val loaded = StockStore(prefs).load()
         assertEquals(1, loaded.items.size)
         assertEquals("x", loaded.items.single().href)
         assertTrue(loaded.items.single().stores.isEmpty())
+
+        // Старый формат (schema 1, со складами-родителями) не читаем: справочник перекачается заново.
+        prefs.putString("directory", """{"schema":1,"items":[{"href":"x"}]}""")
+        assertFalse(StockStore(prefs).load().hasData)
     }
 
     @Test
@@ -453,4 +457,31 @@ class StockDirectoryTest {
         assertEquals(3.0, directory.items.single().stores.getValue(storeHref("s1")), 1e-9)
         assertEquals(0, api.stockIoFailures)
     }
+
+    @Test
+    fun `склады-родители в справочник не попадают — только нижний уровень иерархии`() = runTest {
+        val api = FakeMoySkladApi()
+            .withStore(storeHref("s1"), "1")
+            .withStore(storeHref("s10"), "10", parent = storeHref("s1"))
+            .withStore(storeHref("s100"), "100", parent = storeHref("s10"))
+            .withStore(storeHref("s2"), "Основной склад")
+            // Отчёт по родителям тоже возвращает остаток (он там суммарный) — эти строки брать нельзя.
+            .withStockRow(storeHref("s1"), stockRow(productHref("p1"), 7.0))
+            .withStockRow(storeHref("s10"), stockRow(productHref("p1"), 7.0))
+            .withStockRow(storeHref("s100"), stockRow(productHref("p1"), 7.0))
+            .withStockRow(storeHref("s2"), stockRow(productHref("p1"), 2.0))
+            .withAssortmentRow(assortmentRow(productHref("p1"), name = "Товар", code = "T1"))
+
+        val directory = DocumentRepository(api).loadStockDirectory()
+
+        assertEquals(
+            setOf(storeHref("s100"), storeHref("s2")),
+            directory.stores.map { it.href }.toSet(),
+        )
+        val item = directory.items.first { it.href == productHref("p1") }
+        assertEquals(mapOf(storeHref("s100") to 7.0, storeHref("s2") to 2.0), item.stores)
+        assertFalse(item.stores.containsKey(storeHref("s1")))
+        assertFalse(item.stores.containsKey(storeHref("s10")))
+    }
+
 }

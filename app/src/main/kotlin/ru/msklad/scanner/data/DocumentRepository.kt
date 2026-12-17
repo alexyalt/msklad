@@ -14,6 +14,7 @@ import ru.msklad.scanner.api.isRateLimited
 import ru.msklad.scanner.api.metaType
 import ru.msklad.scanner.api.number
 import ru.msklad.scanner.api.obj
+import ru.msklad.scanner.api.parentHref
 import ru.msklad.scanner.api.rows
 import ru.msklad.scanner.api.str
 
@@ -209,6 +210,8 @@ class DocumentRepository(private val api: MoySkladApi) {
      */
     suspend fun loadStockDirectory(onStage: (String) -> Unit = {}): StockDirectory = apiCall {
         val storeNames = LinkedHashMap<String, String>()
+        /** Склада-родители: у них есть вложенные склады, это только группировка, а не место хранения. */
+        val parentHrefs = HashSet<String>()
         val quantities = LinkedHashMap<String, MutableMap<String, Double>>()
         val metaTypes = HashMap<String, String>()
 
@@ -220,6 +223,7 @@ class DocumentRepository(private val api: MoySkladApi) {
                 if (row.get("archived")?.takeIf { it.isJsonPrimitive }?.asBoolean == true) continue
                 val href = row.href() ?: continue
                 storeNames[href] = row.str("name").orEmpty()
+                row.parentHref()?.let { parentHrefs += it }
             }
             offset += rows.size
             pages++
@@ -227,7 +231,11 @@ class DocumentRepository(private val api: MoySkladApi) {
             if (pages >= MAX_PAGES) break
         }
 
-        for (storeHref in storeNames.keys) {
+        // Иерархия складов: остаток в отчёте виден и на верхних узлах, и на нижнем складе.
+        // В справочник попадает только нижний уровень (у него нет вложенных складов).
+        val leafStores = storeNames.filterKeys { it !in parentHrefs }
+
+        for (storeHref in leafStores.keys) {
             offset = 0
             pages = 0
             while (true) {
@@ -279,7 +287,7 @@ class DocumentRepository(private val api: MoySkladApi) {
 
         StockDirectory(
             savedAt = System.currentTimeMillis(),
-            stores = storeNames.map { (href, name) -> StoreRef(href, name) }.sortedBy { it.name.lowercase() },
+            stores = leafStores.map { (href, name) -> StoreRef(href, name) }.sortedBy { it.name.lowercase() },
             items = items.values.toList(),
         )
     }

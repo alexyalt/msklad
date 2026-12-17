@@ -22,7 +22,6 @@ import ru.msklad.scanner.data.OfflineSnapshot
 import ru.msklad.scanner.data.PrintServerAddress
 import ru.msklad.scanner.data.Settings
 import ru.msklad.scanner.data.SettingsStore
-import ru.msklad.scanner.data.StockDirectory
 import ru.msklad.scanner.data.formatDocMoment
 import ru.msklad.scanner.databinding.ActivitySettingsBinding
 import java.text.SimpleDateFormat
@@ -93,10 +92,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.downloadLogButton.setOnClickListener { createLogDocument.launch(logFileName()) }
         binding.loadBaseButton.setOnClickListener { startRemote { main.loadBase() } }
         binding.sendButton.setOnClickListener { startRemote { main.sync() } }
-        // Тяжёлый справочник «остатки по складам + вся номенклатура»: только по кнопке.
-        binding.loadStockButton.setOnClickListener { startRemote { main.loadStockDirectory() } }
-        // Переключатель сохраняется сразу (возврат в сканер не требует «Начать»). Включили без
-        // загруженного справочника — сразу грузим: иначе лупа на главном экране бесполезна.
+        // Единственное управление справочником — переключатель. Сохраняется сразу (возврат в сканер не требует
+        // «Начать»). Включили — скачиваем базу остатков и номенклатуры, выключили — она удаляется.
         binding.stockSearchSwitch.setOnCheckedChangeListener { _, checked ->
             main.setStockSearchEnabled(checked)
             if (checked && !main.stockDirectory.value.hasData) {
@@ -128,7 +125,6 @@ class SettingsActivity : AppCompatActivity() {
                 launch { main.status.collect { renderRemoteStatus(it) } }
                 launch { main.result.collect { renderRemoteResult(it) } }
                 launch { main.snapshot.collect { renderSendButton(it) } }
-                launch { main.stockDirectory.collect { renderStockDirectory(it) } }
             }
         }
     }
@@ -176,20 +172,6 @@ class SettingsActivity : AppCompatActivity() {
         renderSendButton(main.snapshot.value)
     }
 
-    /**
-     * Под кнопкой тяжёлого справочника: что уже лежит в памяти — сколько позиций, сколько складов
-     * и когда загружено. Пусто — «Не загружено».
-     */
-    private fun renderStockDirectory(directory: StockDirectory) {
-        binding.stockDirectoryText.text = if (!directory.hasData) {
-            getString(R.string.stock_directory_absent)
-        } else {
-            val time = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault())
-                .format(Date(directory.savedAt))
-            getString(R.string.stock_directory_loaded, directory.items.size, directory.stores.size, time)
-        }
-    }
-
     /** Кнопка отправки с числом неотправленных строк + сводка последней синхронизации. */
     private fun renderSendButton(snapshot: OfflineSnapshot) {
         val open = snapshot.openEntries.size
@@ -197,7 +179,6 @@ class SettingsActivity : AppCompatActivity() {
             if (open == 0) getString(R.string.send_button_empty)
             else getString(R.string.send_button, open)
         binding.loadBaseButton.isEnabled = !remoteBusy
-        binding.loadStockButton.isEnabled = !remoteBusy
         binding.sendButton.isEnabled = !remoteBusy && open > 0
         renderOfflineLines(viewModel.savedSummary())
     }

@@ -41,9 +41,9 @@ import ru.msklad.scanner.data.JournalEntry
 import ru.msklad.scanner.data.LineState
 import ru.msklad.scanner.data.OfflineItem
 import ru.msklad.scanner.data.OfflineSnapshot
+import ru.msklad.scanner.data.StockDirectory
 import ru.msklad.scanner.data.StockItem
 import ru.msklad.scanner.data.StorePicker
-import ru.msklad.scanner.data.StoreStock
 import ru.msklad.scanner.data.withUom
 import ru.msklad.scanner.databinding.ActivityMainBinding
 import ru.msklad.scanner.databinding.DialogStockSearchBinding
@@ -76,9 +76,6 @@ class MainActivity : AppCompatActivity() {
     private var scannerWasOn = false
     private var snapshot: OfflineSnapshot = OfflineSnapshot()
     private var docs: Map<DocumentType, ru.msklad.scanner.data.DocInfo> = emptyMap()
-
-    /** Позиция, для которой сейчас раскрыта панель складов (лупа у поля кода). null — панель скрыта. */
-    private var stockPanelItem: StockItem? = null
 
     private val cameraPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -122,10 +119,8 @@ class MainActivity : AppCompatActivity() {
         binding.checkButton.setOnClickListener { viewModel.checkDelivery() }
         binding.clearButton.setOnClickListener { confirmClear() }
         binding.fillLossButton.setOnClickListener { confirmFillLoss() }
-        // Универсальный поиск по складам (1.11.0): лупа в строке П·О·С и лупа у поля кода.
+        // Универсальный поиск по складам (1.11.0): одна лупа в строке П·О·С, рядом с кнопкой сканера.
         binding.stockSearchButton.setOnClickListener { showStockSearch() }
-        binding.codeStockButton.setOnClickListener { toggleStockPanel() }
-        binding.stockPanelClose.setOnClickListener { hideStockPanel() }
 
         val submitOnDone = TextView.OnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
@@ -149,8 +144,6 @@ class MainActivity : AppCompatActivity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 binding.codeClear.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
-                // Код поменялся — панель складов прежней позиции больше не актуальна.
-                hideStockPanel()
             }
         })
 
@@ -193,11 +186,9 @@ class MainActivity : AppCompatActivity() {
                         snapshot = it
                         renderJournal()
                         renderSubtitle()
-                        renderStockPanel()
                     }
                 }
                 launch { viewModel.stockSearchEnabled.collect { renderStockButtons() } }
-                launch { viewModel.stockDirectory.collect { renderStockPanel() } }
             }
         }
 
@@ -433,7 +424,7 @@ class MainActivity : AppCompatActivity() {
         dialogBinding.stockSearchList.layoutParams =
             dialogBinding.stockSearchList.layoutParams.apply { height = minOf(height, maxHeight) }
 
-        val adapter = StockSearchAdapter { item ->
+        val adapter = StockSearchAdapter(directory) { item ->
             dialog.dismiss()
             pickStockCode(item)
         }
@@ -460,79 +451,10 @@ class MainActivity : AppCompatActivity() {
         binding.codeEdit.setSelection(binding.codeEdit.text?.length ?: 0)
     }
 
-    /** Лупа у поля кода: раскрыть (или свернуть) панель со всеми складами позиции из поля. */
-    private fun toggleStockPanel() {
-        if (stockPanelItem != null) {
-            hideStockPanel()
-            return
-        }
-        val query = binding.codeEdit.text?.toString().orEmpty().trim()
-        if (query.isEmpty()) {
-            Snackbar.make(binding.root, R.string.stock_panel_need_code, Snackbar.LENGTH_SHORT).show()
-            return
-        }
-        if (!viewModel.stockDirectory.value.hasData) {
-            Snackbar.make(binding.root, R.string.stock_directory_empty, Snackbar.LENGTH_LONG).show()
-            return
-        }
-        val item = viewModel.findStockItem(query)
-        if (item == null) {
-            Snackbar.make(
-                binding.root,
-                getString(R.string.stock_panel_not_found, query),
-                Snackbar.LENGTH_LONG,
-            ).show()
-            return
-        }
-        stockPanelItem = item
-        renderStockPanel()
-    }
-
-    /** Панель под полем ввода: склады выбранной позиции и живое количество (исходный и целевой — с журналом). */
-    private fun renderStockPanel() {
-        val item = stockPanelItem
-        if (item == null) {
-            binding.stockPanel.visibility = View.GONE
-            return
-        }
-        val stores = viewModel.stockStores(item)
-        binding.stockPanel.visibility = View.VISIBLE
-        binding.stockPanelTitle.text = stockPanelTitle(item)
-        binding.stockPanelLines.text = if (stores.isEmpty()) {
-            getString(R.string.stock_panel_empty)
-        } else {
-            stores.joinToString("\n") { stock -> stockLine(stock, item.uom) }
-        }
-    }
-
-    private fun hideStockPanel() {
-        stockPanelItem = null
-        binding.stockPanel.visibility = View.GONE
-    }
-
-    /** Лупы универсального поиска видны, только когда переключатель в настройках включён. */
+    /** Лупа поиска по складам видна, только когда переключатель в настройках включён. */
     private fun renderStockButtons() {
         val on = viewModel.stockSearchEnabled.value
         binding.stockSearchButton.visibility = if (on) View.VISIBLE else View.GONE
-        binding.codeStockButton.visibility = if (on) View.VISIBLE else View.GONE
-        if (!on) hideStockPanel()
-    }
-
-    private fun stockPanelTitle(item: StockItem): String {
-        val parts = mutableListOf(item.name.ifBlank { item.code })
-        if (item.code.isNotBlank()) parts += getString(R.string.stock_panel_code, item.code)
-        if (item.article.isNotBlank()) parts += getString(R.string.stock_panel_article, item.article)
-        return parts.joinToString(" · ")
-    }
-
-    private fun stockLine(stock: StoreStock, uom: String): String {
-        val name = stock.name.ifBlank { getString(R.string.stock_panel_unknown_store) }
-        val quantity = withUom(stock.quantity, uom)
-        return when {
-            stock.isSource -> getString(R.string.stock_panel_source, name, quantity)
-            stock.isTarget -> getString(R.string.stock_panel_target, name, quantity)
-            else -> getString(R.string.stock_panel_line, name, quantity)
-        }
     }
 
     /** Кнопки −/+ рядом с полем количества: шаг 1, не ниже нуля. */
@@ -560,8 +482,8 @@ class MainActivity : AppCompatActivity() {
     private fun confirmClear() {
         if (snapshot.entries.isEmpty()) return
         MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.clear_button)
-            .setMessage(R.string.journal_empty)
+            .setTitle(R.string.clear_journal_title)
+            .setMessage(R.string.clear_journal_confirm)
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(android.R.string.ok) { _, _ -> viewModel.clearJournal() }
             .show()
@@ -719,8 +641,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Строка окна универсального поиска: название, код · артикул · штрихкод и суммарный остаток. */
+    /**
+     * Строка окна универсального поиска: название, код · артикул · штрихкод, суммарный остаток
+     * и остатки по складам (только нижний уровень иерархии).
+     */
     private class StockSearchAdapter(
+        private val directory: StockDirectory,
         private val onClick: (StockItem) -> Unit,
     ) : RecyclerView.Adapter<StockSearchAdapter.Holder>() {
 
@@ -749,6 +675,20 @@ class MainActivity : AppCompatActivity() {
             ).joinToString(" · ").ifBlank { "—" }
             val total = item.stores.values.sum()
             b.rowQty.text = if (item.stores.isEmpty()) "" else withUom(total, item.uom)
+            val stores = item.stores.entries
+                .sortedByDescending { it.value }
+                .map { (href, quantity) ->
+                    val storeName = directory.storeName(href).ifBlank { "—" }
+                    val quantityText = withUom(quantity, item.uom)
+                    "$storeName — $quantityText"
+                }
+            if (stores.isEmpty()) {
+                b.rowStores.text = b.root.context.getString(R.string.stock_panel_empty)
+                b.rowStores.visibility = View.VISIBLE
+            } else {
+                b.rowStores.text = stores.joinToString("\n")
+                b.rowStores.visibility = View.VISIBLE
+            }
             b.root.setOnClickListener { onClick(item) }
         }
     }

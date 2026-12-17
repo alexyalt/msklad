@@ -73,7 +73,12 @@ class FakeMoySkladApi : MoySkladApi {
         cardRows.getOrPut(type) { mutableListOf() } += card
     }
 
-    fun withStore(href: String, name: String, archived: Boolean = false): FakeMoySkladApi = apply {
+    fun withStore(
+        href: String,
+        name: String,
+        archived: Boolean = false,
+        parent: String? = null,
+    ): FakeMoySkladApi = apply {
         storeRows += JsonObject().apply {
             add(
                 "meta",
@@ -84,6 +89,20 @@ class FakeMoySkladApi : MoySkladApi {
             )
             addProperty("name", name)
             addProperty("archived", archived)
+            if (parent != null) {
+                add(
+                    "parent",
+                    JsonObject().apply {
+                        add(
+                            "meta",
+                            JsonObject().apply {
+                                addProperty("href", parent)
+                                addProperty("type", "store")
+                            },
+                        )
+                    },
+                )
+            }
         }
     }
 

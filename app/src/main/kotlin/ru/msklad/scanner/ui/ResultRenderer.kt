@@ -1,5 +1,6 @@
 package ru.msklad.scanner.ui
 
+import android.content.Context
 import ru.msklad.scanner.R
 import ru.msklad.scanner.data.DocumentType
 import ru.msklad.scanner.data.OfflineSnapshot
@@ -11,6 +12,11 @@ import java.util.Locale
 /** Строки интерфейса для [ResultRenderer]: в приложении — из ресурсов, в тестах — подстановка. */
 interface UiText {
     fun get(resId: Int, vararg args: Any): String
+}
+
+/** [UiText] поверх ресурсов Android: строки берутся из `getString` приложения. */
+class AndroidUiText(private val context: Context) : UiText {
+    override fun get(resId: Int, vararg args: Any): String = context.getString(resId, *args)
 }
 
 /** Итог синхронизации для блока результата: что показать и каким цветом. */

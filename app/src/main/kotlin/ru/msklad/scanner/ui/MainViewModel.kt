@@ -20,6 +20,7 @@ import ru.msklad.scanner.data.OfflineExport
 import ru.msklad.scanner.data.OfflineItem
 import ru.msklad.scanner.data.OfflineSnapshot
 import ru.msklad.scanner.data.OperationEvent
+import ru.msklad.scanner.data.OperationRecorder
 import ru.msklad.scanner.data.OperationLog
 import ru.msklad.scanner.data.operationLog
 import ru.msklad.scanner.data.offlineStore

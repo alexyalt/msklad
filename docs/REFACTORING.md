@@ -6,10 +6,14 @@
 - Этап 1 — сделан: `DocumentRepository` 698 → 62 строки (фасад), код разложен на `DocumentLocator`,
   `BaseLoader`, `StockDirectoryLoader`, `PositionWriter`, `UomResolver`, `MoySkladJson`,
   `MoySkladConstants`, `RepositoryReports` (коммит `6526ba8`).
-- Этап 2 — сделан (часть 2a): из `MainViewModel` вынесены `JournalEditor` + `ScanDedup`,
-  `NetworkFeed`, `ResultRenderer` + `UiText`, `SyncFlow` + `SyncHost`; добавлены 37 JVM-тестов
-  (`JournalEditorTest`, `NetworkFeedTest`, `ResultRendererTest`). `MainViewModel` 830 → 622 строки.
-  До цели ≤ 300 строк осталось вынести ввод/настройки и обвязку запуска сетевых сценариев (этап 2b).
+- Этап 2 — сделан: `JournalEditor` + `ScanDedup`, `NetworkFeed`, `ResultRenderer` + `UiText`,
+  `SyncFlow` + `SyncHost` (2a, `MainViewModel` 830 → 622, 37 новых JVM-тестов), затем `JournalActions`
+  + `JournalHost`, `ScreenSettings` + `SettingsHost`, `NetworkRunner` + `NetworkHost`,
+  `OperationRecorder`, `AndroidUiText` (2b, `MainViewModel` 622 → 299 строк).
+- Этап 3 — сделан: `RepositoryFactory` (data/) — одна точка сборки `DocumentRepository` из `Settings`,
+  используется `MainViewModel`, `SettingsViewModel`, `LabelViewModel`; `SettingsStore` переведён на `Prefs`
+  (+`getInt`/`putInt` в `Prefs`, `AndroidPrefs`, `MapPrefs`), Android-обвязка — `settingsStore(context)`;
+  добавлен `SettingsStoreTest` (8 тестов на `MapPrefs`).
 
 ## 1. Зачем и насколько это нужно
 

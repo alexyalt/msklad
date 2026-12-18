@@ -606,3 +606,26 @@ PR #11 (`refactor/1.13.0-structure` → `main`), коммит `435944c`, CI — 
 Осталось до конца этапа 2: вынести из `MainViewModel` ввод кодов (`onScanned`/`submit`/`add`/`find`),
 настройки (`settings`/`reload`/`setStockSearchEnabled`/`selectableTypes`) и обвязку запуска
 сетевых сценариев — цель ≤ 300 строк. Затем этапы 3–7 по плану.
+
+
+### Этап 2b — MainViewModel доведён до ≤ 300 строк (коммит 5591d05 + фикс импорта, CI success)
+- `ui/JournalActions.kt` + `JournalHost` (расширяет `SyncHost`): `onScanned`, `submit`, `add`, `adjust`,
+  `remove`, `clearJournal`, `fillLoss`, `markSent`, `refreshIdle`; дедупликация внутри (`ScanDedup`),
+  часы для неё передаются параметром `elapsed` (по умолчанию `SystemClock.elapsedRealtime`).
+- `ui/ScreenSettings.kt` + `SettingsHost`: `reload`, `setStockSearchEnabled`, `setDocType`, `setScannerOn`,
+  `findStockItem`, `documentName`, `selectableTypes`, `storeItems`; текущие настройки (`current`) живут здесь.
+- `ui/NetworkRunner.kt` + `NetworkHost`: общая обвязка `run(titleRes) { ... }` (busy, живая лента, статус,
+  ошибка) и переехавшая из ViewModel лента `NetworkFeed` (`onLine`, `renderProgress`).
+- `data/OperationRecorder.kt`: запись операции в файловый журнал (было `logOperation`).
+- `ui/ResultRenderer.kt`: добавлен `AndroidUiText(context)` — `UiText` поверх `getString`.
+- `MainViewModel` 622 → 299 строк, реализует `JournalHost`, `NetworkHost`, `SettingsHost`; публичный API
+  не менялся. Первый прогон CI упал на забытом импорте `OperationRecorder` — исправлено, CI success.
+
+### Этап 3 — одна точка сборки зависимостей (коммит ce60c65, CI success)
+- `data/RepositoryFactory.kt`: `RepositoryFactory.create(settings, onNetworkLine)` — единственное место
+  вызова `ApiFactory.create`; им пользуются `MainViewModel`, `SettingsViewModel`, `LabelViewModel`.
+- `Prefs` получил `getInt`/`putInt` (реализации в `AndroidPrefs` и тестовом `MapPrefs`).
+- `SettingsStore` переведён на `Prefs` (ключи и файл «settings» прежние), обвязка — `settingsStore(context)`.
+- В `ui/*` не осталось прямых `ApiFactory.create` и `SettingsStore(...)`.
+- Новый `SettingsStoreTest` (8 тестов): значения по умолчанию, старые ключи, `coerceIn` для `batch_size`,
+  сохранение/чтение, границы при сохранении, чужие ключи не трогаются, `hasCredentials`.

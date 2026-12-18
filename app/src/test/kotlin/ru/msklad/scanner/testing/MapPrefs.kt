@@ -33,6 +33,12 @@ class MapPrefs : Prefs {
         values[key] = value
     }
 
+    override fun getInt(key: String, fallback: Int): Int = values[key] as Int? ?: fallback
+
+    override fun putInt(key: String, value: Int) {
+        values[key] = value
+    }
+
     override fun remove(vararg keys: String) {
         for (key in keys) values.remove(key)
     }

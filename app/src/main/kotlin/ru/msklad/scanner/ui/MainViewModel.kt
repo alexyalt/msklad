@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.msklad.scanner.R
-import ru.msklad.scanner.api.ApiFactory
 import ru.msklad.scanner.data.DocInfo
 import ru.msklad.scanner.data.DocumentRepository
 import ru.msklad.scanner.data.DocumentType
@@ -26,7 +25,8 @@ import ru.msklad.scanner.data.operationLog
 import ru.msklad.scanner.data.offlineStore
 import ru.msklad.scanner.data.stockStore
 import ru.msklad.scanner.data.Settings
-import ru.msklad.scanner.data.SettingsStore
+import ru.msklad.scanner.data.RepositoryFactory
+import ru.msklad.scanner.data.settingsStore
 import ru.msklad.scanner.data.StockDirectory
 import ru.msklad.scanner.data.StockItem
 
@@ -54,7 +54,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app), JournalHost, Netw
     private val stockDirectoryStore = stockStore(app)
     private val opLog: OperationLog = operationLog(app)
     private val operations = OperationRecorder(opLog) { _snapshot.value }
-    private val screenSettings = ScreenSettings(SettingsStore(app), store, stockDirectoryStore, viewModelScope, this)
+    private val screenSettings = ScreenSettings(settingsStore(app), store, stockDirectoryStore, viewModelScope, this)
 
     private val _snapshot = MutableStateFlow(store.load())
     val snapshot: StateFlow<OfflineSnapshot> = _snapshot
@@ -268,7 +268,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app), JournalHost, Netw
     private fun repository(): DocumentRepository? {
         val current = screenSettings.current
         if (!current.hasCredentials) { fail(text.get(R.string.error_no_credentials)); return null }
-        return DocumentRepository(ApiFactory.create(current.login, current.password, network::onLine))
+        return RepositoryFactory.create(current, network::onLine)
     }
 
     override fun save(snapshot: OfflineSnapshot) { _snapshot.value = snapshot; store.save(snapshot) }

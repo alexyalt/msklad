@@ -12,11 +12,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import ru.msklad.scanner.api.ApiException
-import ru.msklad.scanner.api.ApiFactory
 import ru.msklad.scanner.data.LabelClient
-import ru.msklad.scanner.data.DocumentRepository
 import ru.msklad.scanner.data.ProductInfo
-import ru.msklad.scanner.data.SettingsStore
+import ru.msklad.scanner.data.RepositoryFactory
+import ru.msklad.scanner.data.settingsStore
 
 sealed interface LookupState {
     data object Idle : LookupState
@@ -33,7 +32,7 @@ sealed interface PrintState {
 }
 
 class LabelViewModel(app: Application) : AndroidViewModel(app) {
-    private val store = SettingsStore(app)
+    private val store = settingsStore(app)
     private val client = LabelClient()
 
     private val _lookup = MutableStateFlow<LookupState>(LookupState.Idle)
@@ -71,7 +70,7 @@ class LabelViewModel(app: Application) : AndroidViewModel(app) {
         _lookup.value = LookupState.Loading
         viewModelScope.launch {
             _lookup.value = try {
-                val repo = DocumentRepository(ApiFactory.create(settings.login, settings.password))
+                val repo = RepositoryFactory.create(settings)
                 LookupState.Found(repo.lookupProduct(trimmed))
             } catch (e: CancellationException) {
                 throw e

@@ -629,3 +629,16 @@ PR #11 (`refactor/1.13.0-structure` → `main`), коммит `435944c`, CI — 
 - В `ui/*` не осталось прямых `ApiFactory.create` и `SettingsStore(...)`.
 - Новый `SettingsStoreTest` (8 тестов): значения по умолчанию, старые ключи, `coerceIn` для `batch_size`,
   сохранение/чтение, границы при сохранении, чужие ключи не трогаются, `hasCredentials`.
+
+
+### Этап 4 — MainActivity 766 → 320 строк (коммит 36ce550, CI success)
+- `ui/adapters/`: `JournalAdapter`, `StoreItemAdapter`, `StockSearchAdapter` — по файлу на адаптер, тела без изменений.
+- `ui/dialogs/`: `StoreItemsDialog`, `StockSearchDialog` — окна выбора склада и поиска по справочнику; разметка,
+  тексты и порядок действий прежние; выбор позиции по-прежнему возвращает колбэк на экран.
+- Маппинг кнопок документов: `docButtons: Map<Int, DocumentType>` + `docButtonId`/`docFromButtonId`.
+- В `MainViewModel` перенесены помощники полей ввода: `pickCode`, `pickQuantity`, `pickStockCode`, `copyCode`,
+  `quantityAfterStep` (тексты и правила прежние: код или название, остаток на складе, шаг ±1 не ниже нуля).
+- Дополнительно (чтобы выполнить критерий ≤ 350 строк): `ui/CameraController.kt` — камера, превью, анализ
+  штрихкодов и кнопка сканера (разрешение и фокус переданы лямбдами); `ui/MainScreenRenderer.kt` — отрисовка
+  журнала, шапки, кнопок, статуса, занятости и результата; `ui/ResultView.kt` — `ResultView`, `Highlight`, `Sound`.
+- `MainActivity` 766 → 320 строк; поведение на устройстве не менялось (чек-лист §6 — на устройстве).

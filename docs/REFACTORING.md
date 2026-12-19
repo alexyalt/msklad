@@ -14,6 +14,12 @@
   используется `MainViewModel`, `SettingsViewModel`, `LabelViewModel`; `SettingsStore` переведён на `Prefs`
   (+`getInt`/`putInt` в `Prefs`, `AndroidPrefs`, `MapPrefs`), Android-обвязка — `settingsStore(context)`;
   добавлен `SettingsStoreTest` (8 тестов на `MapPrefs`).
+- Этап 4 — сделан: адаптеры → `ui/adapters/` (`JournalAdapter`, `StoreItemAdapter`, `StockSearchAdapter`),
+  диалоги → `ui/dialogs/` (`StoreItemsDialog`, `StockSearchDialog`), маппинг кнопок документов — таблица
+  `docButtons: Map<Int, DocumentType>`, помощники полей ввода — в `MainViewModel` (`pickCode`, `pickQuantity`,
+  `pickStockCode`, `copyCode`, `quantityAfterStep`). Чтобы уложиться в ≤ 350 строк, дополнительно вынесены
+  `CameraController` (камера) и `MainScreenRenderer` (отрисовка), `ResultView`/`Highlight`/`Sound` — в `ResultView.kt`.
+  `MainActivity` 766 → 320 строк, CI success.
 
 ## 1. Зачем и насколько это нужно
 

@@ -9,11 +9,13 @@
 
 ## Состояние проекта
 
-- `main`, версия **1.13.1** (`versionCode` 26), тег `v1.13.1`, релиз «Версия 1.13.1» с `msklad-1.13.1-debug.apk`.
+- `main`, версия **1.14.0** (`versionCode` 27), тег `v1.14.0`, релиз «Версия 1.14.0» с `msklad-1.14.0-debug.apk`
+  (голосовые заметки, этапы 1–2 по `voiceplan.md`).
   Один модуль `app` (Kotlin, minSdk 24, compileSdk/targetSdk 34, ViewBinding, Retrofit + Gson + OkHttp,
   CameraX, ML Kit barcode-scanning).
-- Ветка `fix/1.13.1-add-position` слита в `main` merge-коммитом (PR #12, `c54fb4d`), сборка main в Actions — success.
-  Активной рабочей ветки нет; следующая задача заводится от `main` 1.13.1.
+- Ветка `feat/1.14.0-voice-notes` слита в `main` merge-коммитом (PR #13, `78eae8d`), сборка main в Actions — success.
+  Активной рабочей ветки нет; следующая задача заводится от `main` 1.14.0. Ветка `feat/1.14.0-voice-notes` не удалена —
+  удаление по подтверждению владельца.
 - Ветки после приёмки 1.8.1 удалены: в origin и локально остался только `main`. Ветка `feat/1.8.0-hybrid`
   (другой подход к задаче 1.8.0, в `main` не влит) сохранена тегом `archive/feat-1.8.0-hybrid` — восстанавливать
   через `git branch feat/1.8.0-hybrid archive/feat-1.8.0-hybrid`, смешивать с `main` вслепую не нужно.
@@ -817,3 +819,22 @@ sha256 `631ff4d534b98814f6a3e8294d6e06e0380fa5a2a09d67929383cd7f4e34a719` (со�
   31 256 337 байт, sha256 `61276a2c8dd89987bd5cbb20dd2b3d324f4de865c249687e61130fe95a4a13dc` (совпал с digest ассета),
   по манифесту 1.13.1 / 26, внутри `lib/arm64-v8a/libtinyasr_jni.so` (1 146 624 байта).
 - Владельцу: сначала удалить приложение (подпись debug-ключа меняется каждый прогон CI), затем поставить APK из `latest`.
+
+## Релиз 1.14.0 (2026-12-19)
+
+Владелец на устройстве: голосовые заметки работают («Вроде работает») — загрузка модели и диктовка проверены после
+исправления ENOENT (`445c95d`).
+
+- Бамп версии: `app/build.gradle.kts` — `versionCode` 27, `versionName` 1.14.0 (коммит `e5120f1` в ветке
+  `feat/1.14.0-voice-notes`); там же README (раздел «Голосовые заметки (1.14.0)») и статус в `voiceplan.md`.
+  CI на `e5120f1` (run 50506308765) — success.
+- PR #13 слит в `main` merge-коммитом `78eae8d`; CI на `main` (run 50506667724, push) — success
+  (`testDebugUnitTest`, `lintDebug`, `.so` arm64-v8a, `assembleDebug`, публикация `latest`).
+- Опубликовано: тег `v1.14.0` → `78eae8d`, релиз «Версия 1.14.0»
+  https://github.com/alexyalt/msklad/releases/tag/v1.14.0, ассет `msklad-1.14.0-debug.apk` — 31 256 337 байт,
+  sha256 `cb97b5d3c6346fa3be71a20a4c0d533f301b57264245e2c49034dd7b12cf78e9` (совпал с digest ассета);
+  по манифесту APK — `ru.msklad.scanner`, versionName `1.14.0`, versionCode `27`; внутри
+  `lib/arm64-v8a/libtinyasr_jni.so` (1 146 624 байта). APK — из артефакта `msklad-debug-apk` зелёной сборки `main`.
+- Пре-релиз `latest` пересобран CI на `78eae8d` (sha256 тот же, что у релиза).
+- Осталось: ветка `feat/1.14.0-voice-notes` не удалена (по подтверждению владельца); ручной чек-лист §11
+  `voiceplan.md` пройден владельцем частично (загрузка модели, диктовка).

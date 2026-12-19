@@ -121,6 +121,7 @@ class VoiceModelStore(context: Context) {
         var lastError: Throwable? = null
         for (attempt in 1..ATTEMPTS) {
             try {
+                dest.parentFile?.mkdirs()
                 dest.delete()
                 val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = CONNECT_TIMEOUT_MS
@@ -162,21 +163,12 @@ class VoiceModelStore(context: Context) {
         throw IOException(lastError?.message ?: AppText.get(R.string.voice_error_network), lastError)
     }
 
-    /** Перенести готовый файл на место рабочего: через `.part`, чтобы не оставить недописанный файл. */
-    private fun replaceFile(source: File, target: File) {
-        target.parentFile?.mkdirs()
-        val part = File(target.parentFile, target.name + PART_SUFFIX)
-        part.delete()
-        if (!source.renameTo(part)) {
-            source.inputStream().use { input -> part.outputStream().use { input.copyTo(it) } }
-            source.delete()
-        }
-        target.delete()
-        if (!part.renameTo(target)) {
-            part.copyTo(target, overwrite = true)
-            part.delete()
-        }
-    }
+    /**
+     * Перенести готовый файл на место рабочего. Сам перенос — в [VoiceModelFiles.replace]:
+     * раньше здесь удалялся файл `<target>.part`, а он же и был source при скачивании
+     * (файл модели скачивается в `en-ru-uk.tzf.part`) — загрузка падала с ENOENT.
+     */
+    private fun replaceFile(source: File, target: File) = VoiceModelFiles.replace(source, target)
 
     private fun displayName(resolver: ContentResolver, uri: Uri): String? =
         runCatching {

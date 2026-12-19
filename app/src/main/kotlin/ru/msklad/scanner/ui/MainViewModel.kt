@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.msklad.scanner.R
+import ru.msklad.scanner.data.CodeInput
 import ru.msklad.scanner.data.DocInfo
 import ru.msklad.scanner.data.DocumentRepository
 import ru.msklad.scanner.data.DocumentType
@@ -29,18 +30,8 @@ import ru.msklad.scanner.data.RepositoryFactory
 import ru.msklad.scanner.data.settingsStore
 import ru.msklad.scanner.data.StockDirectory
 import ru.msklad.scanner.data.StockItem
-
-enum class Highlight { NONE, SUCCESS, WARNING, ERROR }
-
-/** Строка результата на главном экране: что произошло и как это подсветить. */
-data class ResultView(
-    val title: String = "",
-    val detail: String = "",
-    val extra: String = "",
-    val highlight: Highlight = Highlight.NONE,
-)
-
-enum class Sound { SCAN, SUCCESS, ERROR }
+import ru.msklad.scanner.data.StorePicker
+import ru.msklad.scanner.data.formatQuantity
 
 /**
  * Модель главного экрана в режиме «только офлайн».
@@ -226,6 +217,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app), JournalHost, Netw
     }
 
     override fun markSent(sent: List<JournalEntry>) = journal.markSent(sent)
+
+    /** Поля ввода главного экрана (было в MainActivity, 1.13.0): что положить при выборе позиции и шаг «−/+». */
+    fun pickCode(item: OfflineItem): String = item.code.ifBlank { item.name }
+    fun pickQuantity(item: OfflineItem, onTarget: Boolean): String = formatQuantity(StorePicker.quantity(item, onTarget))
+    fun pickStockCode(item: StockItem): String = item.code.ifBlank { item.name }
+    fun copyCode(entry: JournalEntry): String = entry.code
+    fun quantityAfterStep(current: String, delta: Double): String =
+        formatQuantity(((CodeInput.parseQuantity(current, fallback = 0.0) ?: 0.0) + delta).coerceAtLeast(0.0))
 
     // ------------------------------------------------------------ служебное
 

@@ -91,7 +91,9 @@ class VoiceNotesStore(private val file: File) {
         val sep = line.indexOf(SEP)
         if (sep <= 0 || sep == line.length - 1) return null
         val at = try {
-            SimpleDateFormat(TIME_PATTERN, Locale.getDefault()).parse(line.substring(0, sep))?.time
+            // Строгий разбор: иначе SimpleDateFormat «перекатывает» 99.99.9999 в другую дату.
+            SimpleDateFormat(TIME_PATTERN, Locale.getDefault()).apply { isLenient = false }
+                .parse(line.substring(0, sep))?.time
         } catch (e: ParseException) {
             null
         } ?: return null

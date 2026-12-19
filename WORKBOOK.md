@@ -672,3 +672,12 @@ PR #11 (`refactor/1.13.0-structure` → `main`), коммит `435944c`, CI — 
   `OperationLogTest`, `SyncEngineTest`, `BarcodeBaseLoadTest`, `DocumentRepositoryTest`.
 - Документация: `README.md` — раздел «Где менять подписи»; `ARCHITECTURE.md` — карта модулей 1.13.0,
   раздел «Подписи (1.13.0)» и запись в журнале изменений архитектуры.
+
+## Версия 1.13.0 (релиз)
+
+Версия в `build.gradle.kts`: **1.13.0 / 25** (было 1.12.0 / 24). В релиз вошла вся работа из ветки
+`refactor/1.13.0-structure`: структурный рефакторинг этапов 0–7 (DocumentRepository, MainViewModel, MainActivity,
+OfflineCodec, CI-lint, документация) и вынос всех подписей в один файл `res/values/strings.xml`.
+- Ветка `refactor/1.13.0-structure` слита в `main` (PR #11) merge-коммитом; тег `v1.13.0` и релиз
+  «Версия 1.13.0» с `msklad-1.13.0-debug.apk` — APK из артефакта зелёной сборки merge-коммита `main`
+  (sha256 сверен с digest ассета, versionName/versionCode — по манифесту APK).

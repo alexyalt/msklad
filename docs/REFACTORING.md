@@ -20,6 +20,15 @@
   `pickStockCode`, `copyCode`, `quantityAfterStep`). Чтобы уложиться в ≤ 350 строк, дополнительно вынесены
   `CameraController` (камера) и `MainScreenRenderer` (отрисовка), `ResultView`/`Highlight`/`Sound` — в `ResultView.kt`.
   `MainActivity` 766 → 320 строк, CI success.
+- Этап 5 — сделан: `OfflineCodec` — ручные `@Suppress("UNCHECKED_CAST")` в разборе с диска заменены
+  типизированными хелперами `orElse`/`texts`/`objects`/`numberOrNull`/`mapOrNull`; все ветки
+  `OfflineCodecTest`/`OfflineStoreTest` без изменений, CI success (коммит `7dbde68`).
+- Этап 6 — сделан: в `.github/workflows/android-ci.yml` добавлены шаг `lintDebug` (отчёт,
+  `continue-on-error`) и выгрузка отчёта артефактом `msklad-lint-report`; CI success (коммит `8a9f369`).
+- Подписи (вне плана, по просьбе владельца) — сделано: все тексты, которые видит пользователь, — в одном файле
+  `app/src/main/res/values/strings.xml` (разметка — `@string/…`, `ui` — `R.string…`, `data`/`api` — `AppText.get`,
+  контекст ставит `MskladApp`; в JVM-тестах — `testing/TestStrings`). Технические буквы `П/О/С`
+  (`journalLetter` — формат `operations.log`) и строки logcat в файл подписей не входят. CI success (коммит `7de3d81`).
 
 ## 1. Зачем и насколько это нужно
 

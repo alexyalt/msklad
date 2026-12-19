@@ -42,6 +42,28 @@ Retrofit 2 + Gson + OkHttp, CameraX + ML Kit barcode, корутины + StateFl
 | `ui` | `LabelActivity` + `LabelViewModel` | Печать этикеток |
 | `ui` | `SoundPlayer` | Звуки скана/успеха/ошибки |
 | `labelserver/` | `server.py` | Вспомогательный Flask-сервер печати для Windows (SumatraPDF) |
+| `data` | `DocumentLocator.kt`, `BaseLoader.kt`, `StockDirectoryLoader.kt`, `PositionWriter.kt`, `UomResolver.kt`, `MoySkladJson.kt`, `MoySkladConstants.kt`, `RepositoryReports.kt` | Части `DocumentRepository` (1.13.0): поиск документа и товара, загрузка базы и справочника остатков, запись позиций, единицы измерения, разбор JSON, отчёты |
+| `data` | `RepositoryFactory.kt` | Одна точка сборки `DocumentRepository` из `Settings` (1.13.0) |
+| `data` | `JournalEditor.kt`, `OperationRecorder.kt` | Чистые части главного экрана: правка журнала и запись журнала операций (1.13.0) |
+| `ui` | `MainScreenRenderer.kt`, `CameraController.kt`, `ResultView.kt` | Отрисовка главного экрана, камера и `ResultView`/`Highlight`/`Sound` — вынесены из `MainActivity` (1.13.0) |
+| `ui` | `ResultRenderer.kt`, `SyncFlow.kt`, `NetworkRunner.kt`, `NetworkFeed.kt`, `JournalActions.kt`, `ScreenSettings.kt` | Части `MainViewModel` (1.13.0): тексты результата, синхронизация, сеть, действия журнала, настройки экрана |
+| `ui/adapters` | `JournalAdapter.kt`, `StoreItemAdapter.kt`, `StockSearchAdapter.kt` | Адаптеры списков главного экрана (1.13.0) |
+| `ui/dialogs` | `StoreItemsDialog.kt`, `StockSearchDialog.kt` | Окна выбора позиции склада и универсального поиска (1.13.0) |
+| `root` | `AppText.kt`, `MskladApp.kt` | Единая точка чтения подписей из `res/values/strings.xml` для кода без `Context` и `Application`, который её инициализирует (1.13.0) |
+
+## Подписи (1.13.0)
+
+Все тексты, которые видит пользователь, лежат в одном файле — `app/src/main/res/values/strings.xml`:
+
+- разметка (`res/layout/*.xml`) берёт их через `@string/…`;
+- экраны и модели (`ui/*`) — через `getString(R.string.…)` или `UiText`/`AndroidUiText`;
+- `data` и `api` (у них нет `Context`) — через `AppText.get(R.string.…)`; контекст приложения ставит
+  `MskladApp.onCreate` (`android:name=".MskladApp"` в манифесте). В JVM-тестах вместо ресурсов подставляется
+  `testing/TestStrings` — читает тот же `strings.xml` из файла.
+
+Это не подписи и в `strings.xml` не входит: буквы типов документов `П/О/С` в `data/Documents.kt`
+(`journalLetter` — формат `operations.log` и текстовой выгрузки, по нему читаются уже записанные строки) и
+технические строки logcat (`SoundPlayer`).
 
 ## Точки входа
 
@@ -187,6 +209,12 @@ Retrofit 2 + Gson + OkHttp, CameraX + ML Kit barcode, корутины + StateFl
 
 ## Журнал изменений архитектуры
 
+- 1.13.0 — структурный рефакторинг без изменения поведения: `DocumentRepository` разбит на части
+  (`DocumentLocator`, `BaseLoader`, `StockDirectoryLoader`, `PositionWriter`, `UomResolver`, `RepositoryFactory`),
+  `MainViewModel` — на `SyncFlow`, `ResultRenderer`, `JournalActions`, `NetworkRunner`, `NetworkFeed`,
+  `ScreenSettings`, `OperationRecorder`; `MainActivity` — на адаптеры, диалоги, `CameraController` и
+  `MainScreenRenderer`; все подписи сведены в `res/values/strings.xml` (`AppText`, `MskladApp`); разбор JSON в
+  `OfflineCodec` — без `@Suppress("UNCHECKED_CAST")`.
 - 1.11.0 — тяжёлый справочник «остатки по складам» (`StockDirectory.kt`, `StockStore.kt`, `MainViewModel.stockDirectory`),
   загрузка `report/stock/all` + `entity/assortment` (`DocumentRepository.loadStockDirectory`, только нижний уровень складов), универсальный поиск
   (`dialog_stock_search.xml` — всплывающее окно, одна лупа рядом со сканером), переключатель в настройках (`Settings.stockSearchEnabled`).

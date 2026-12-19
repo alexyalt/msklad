@@ -642,3 +642,33 @@ PR #11 (`refactor/1.13.0-structure` → `main`), коммит `435944c`, CI — 
   штрихкодов и кнопка сканера (разрешение и фокус переданы лямбдами); `ui/MainScreenRenderer.kt` — отрисовка
   журнала, шапки, кнопок, статуса, занятости и результата; `ui/ResultView.kt` — `ResultView`, `Highlight`, `Sound`.
 - `MainActivity` 766 → 320 строк; поведение на устройстве не менялось (чек-лист §6 — на устройстве).
+
+### Этап 5 — OfflineCodec без `@Suppress("UNCHECKED_CAST")` (коммит 7dbde68, CI success)
+- Два места разбора с диска (`OfflineSnapshot.sanitized`, `StockDirectory.sanitizedDirectory`) переписаны на
+  типизированные хелперы: `orElse(fallback)`, `texts()`, `objects<T>()`, `numberOrNull()`, `mapOrNull()` —
+  проверяемые касты вместо ручных unchecked-приведений. Аннотации `@Suppress` в файле больше нет.
+- Поведение прежнее: все ветки `OfflineCodecTest` и `OfflineStoreTest` (битые данные, null, пустые элементы,
+  неизвестные типы, baseline) прошли без изменений.
+
+### Этап 6 — статические проверки в CI (коммит 8a9f369, CI success)
+- В `.github/workflows/android-ci.yml` добавлены шаг `./gradlew lintDebug` (отчёт, `continue-on-error: true`,
+  сборку не валит) и выгрузка отчёта артефактом `msklad-lint-report` (html/txt, 14 дней).
+- Шаг выполнен в CI успешно; `testDebugUnitTest` и `assembleDebug` — success.
+
+### Подписи в одном файле — `res/values/strings.xml` (коммит 7de3d81, CI success)
+- Весь текст, который видит пользователь, сведён в `app/src/main/res/values/strings.xml` (168 → 215 строк):
+  добавлен блок «Подписи из кода» (ошибки сети и сервера, документы и товары, статусы загрузки и синхронизации,
+  печать этикеток, журнал операций и лента сети).
+- Добавлены `AppText` (`get(resId, args)`; в JVM-тестах — подмена `useResolver`) и `MskladApp`
+  (`Application`, `AppText.init(this)`; в манифесте `android:name=".MskladApp"`).
+- `data`/`api` читают подписи через `AppText.get`: `ApiException`, `NetworkLog`, `DocumentLocator`, `BaseLoader`,
+  `StockDirectoryLoader`, `SyncEngine`, `LabelClient`, `OperationLog` (подписи событий и заголовок выгрузки),
+  `UomResolver` (`default_uom`), `Documents` — `titleRes`/`lowerTitleRes` для подписей типа документа.
+- `ui/LabelViewModel` и `SettingsActivity` — через `R.string.…`.
+- Разметка: `item_journal.xml` — `−`/`+` теперь `@string/quantity_minus`/`@string/quantity_plus`.
+- Сознательно не вынесено: буквы `П/О/С` (`DocumentType.journalLetter` — формат `operations.log` и выгрузки,
+  по нему читаются старые записи) и строки logcat (`SoundPlayer`).
+- Тесты: `testing/TestStrings` читает тот же `strings.xml` с JVM (без Android), подключён в `NetworkLogTest`,
+  `OperationLogTest`, `SyncEngineTest`, `BarcodeBaseLoadTest`, `DocumentRepositoryTest`.
+- Документация: `README.md` — раздел «Где менять подписи»; `ARCHITECTURE.md` — карта модулей 1.13.0,
+  раздел «Подписи (1.13.0)» и запись в журнале изменений архитектуры.

@@ -83,7 +83,11 @@ jobs:
 
       - name: Установка cargo-ndk
         if: steps.project.outputs.present == 'true'
-        run: cargo install cargo-ndk --locked
+        run: |
+          # ~/.cargo/bin кэшируется вместе со сборкой JNI: если cargo-ndk уже есть — не переустанавливать.
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked
+          fi
 
       - name: Сборка нативного движка (arm64-v8a) в jniLibs
         if: steps.project.outputs.present == 'true'

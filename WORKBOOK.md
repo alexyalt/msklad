@@ -798,3 +798,22 @@ sha256 `631ff4d534b98814f6a3e8294d6e06e0380fa5a2a09d67929383cd7f4e34a719` (со�
   с телефона — через браузер в режиме «Версия для ПК» либо запуском `workflow_dispatch` (Actions → Run workflow) в приложении.
 - Осталось: проверка на устройстве по §11 `voiceplan.md`, затем бамп 1.14.0 / 27, merge PR #13, тег `v1.14.0`,
   релиз «Версия 1.14.0».
+
+## 1.14.0 — исправление загрузки модели (ENOENT), пре-релиз `latest` (2026-12-19)
+
+Владелец на устройстве: «Не удалось скачать модель: /data/user/12/…/files/voice/model/en-ru-uk.tzf.part: open failed: ENOENT».
+
+- Причина: `VoiceModelStore.replaceFile` удалял `<target>.part` (`part.delete()`), а при скачивании source и был этим
+  файлом (`en-ru-uk.tzf.part` → `en-ru-uk.tzf`): `source.renameTo(part)` не находил source, `source.inputStream()`
+  падал с ENOENT. Загрузка доходила до конца, ошибка возникала на переносе; импорт через SAF не страдал.
+- Исправление: перенос вынесен в `voice/VoiceModelFiles.replace` — атомарный `renameTo(target)` (на Linux/Android
+  заменяет существующий файл), запасной путь через `<target>.new` (не совпадает с source). В `fetch` добавлено
+  `dest.parentFile?.mkdirs()`. Тесты: `VoiceModelFilesTest` (5, включая регрессию с source `<target>.part`).
+- CI: шаг «Установка cargo-ndk» теперь идемпотентен (`command -v cargo-ndk || cargo install cargo-ndk --locked`) —
+  после первого прогона `~/.cargo/bin` кэшируется и `cargo install` падал с «binary already exists».
+- Коммиты `22225dc` (исправление) и `445c95d` (CI) в ветке `feat/1.14.0-voice-notes`, PR #13. CI на `445c95d`
+  (run 50489041144) — success.
+- Пре-релиз `latest` пересоздан на `445c95d` (старый на `7b41f39` удалён): APK `msklad-debug.apk`
+  31 256 337 байт, sha256 `61276a2c8dd89987bd5cbb20dd2b3d324f4de865c249687e61130fe95a4a13dc` (совпал с digest ассета),
+  по манифесту 1.13.1 / 26, внутри `lib/arm64-v8a/libtinyasr_jni.so` (1 146 624 байта).
+- Владельцу: сначала удалить приложение (подпись debug-ключа меняется каждый прогон CI), затем поставить APK из `latest`.

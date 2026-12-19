@@ -1,5 +1,6 @@
 package ru.msklad.scanner.data
 
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import kotlinx.coroutines.delay
 import ru.msklad.scanner.api.ApiException
@@ -90,7 +91,8 @@ internal class PositionWriter(private val api: MoySkladApi) {
             }
             try {
                 val positionId = rows.firstOrNull()?.str("id")
-                val response = apiCall {
+                // Ответ на PUT — объект позиции, на POST — массив созданных позиций: общий тип JsonElement.
+                val response: JsonElement = apiCall {
                     if (positionId != null) {
                         api.updatePosition(type.apiName, id, positionId, quantityBody(quantity))
                     } else {
@@ -161,13 +163,25 @@ internal class PositionWriter(private val api: MoySkladApi) {
     private fun reasonOf(e: Exception): String =
         (e as? ApiException)?.message ?: e.message ?: e::class.java.simpleName
 
-    /** Первое сообщение из `errors` ответа МойСклад, если оно там есть. */
-    private fun errorMessageOf(response: JsonObject): String? {
-        val errors = response.get("errors") ?: return null
-        if (!errors.isJsonArray) return null
-        val first = errors.asJsonArray.firstOrNull() ?: return null
-        val message = first.takeIf { it.isJsonObject }?.asJsonObject?.str("error")
-        return message?.takeIf { it.isNotBlank() }
+    /**
+     * Первое сообщение из `errors` ответа МойСклад, если оно там есть.
+     * `PUT` возвращает объект, `POST` новой позиции — массив объектов, поэтому проверяем
+     * и сам объект, и элементы массива (отказ по строке может прийти внутри массива).
+     */
+    private fun errorMessageOf(response: JsonElement): String? {
+        val objects = when {
+            response.isJsonObject -> listOf(response.asJsonObject)
+            response.isJsonArray -> response.asJsonArray.filter { it.isJsonObject }.map { it.asJsonObject }
+            else -> emptyList()
+        }
+        for (obj in objects) {
+            val errors = obj.get("errors") ?: continue
+            if (!errors.isJsonArray) continue
+            val first = errors.asJsonArray.firstOrNull() ?: continue
+            val message = first.takeIf { it.isJsonObject }?.asJsonObject?.str("error")
+            if (!message.isNullOrBlank()) return message
+        }
+        return null
     }
 
     /** Запрос с повтором на лимит частоты: 429 не должен терять пакет. */

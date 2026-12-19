@@ -201,6 +201,26 @@ class DocumentRepositoryTest {
     }
 
     @Test
+    fun `отказ сервера в массиве ответа на новую позицию не превращается в успех`() = runTest {
+        // Настоящий API отвечает на POST .../positions массивом (даже на один объект):
+        // [{"errors":[{"error":"..."}]}]. Отказ по строке лежит внутри элемента массива,
+        // и приложение обязано его увидеть, иначе строка уйдёт в «отправлено».
+        api.responseErrors = listOf("Товар удалён из справочника")
+        val positions = repository.positions(DocumentType.MOVE, "doc-1")
+
+        val report = repository.putPositions(
+            type = DocumentType.MOVE,
+            id = "doc-1",
+            existing = positions,
+            targets = mapOf("P9" to 2.0),
+            metaTypes = emptyMap(),
+        )
+
+        assertEquals(setOf("P9"), report.failures.keys)
+        assertTrue(report.failures.getValue("P9").contains("удалён"))
+    }
+
+    @Test
     fun `количество записывается абсолютным, а не приращением`() = runTest {
         api.withPosition("P1", 10.0)
         val positions = repository.positions(DocumentType.MOVE, "doc-1")

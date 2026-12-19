@@ -1,6 +1,7 @@
 package ru.msklad.scanner.testing
 
 import com.google.gson.JsonArray
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import okhttp3.ResponseBody.Companion.toResponseBody
 import retrofit2.HttpException
@@ -171,7 +172,13 @@ class FakeMoySkladApi : MoySkladApi {
         return errorResponse()
     }
 
-    override suspend fun addPosition(type: String, id: String, body: JsonObject): JsonObject {
+    /**
+     * Настоящий API на `POST .../positions` отвечает МАССИВОМ созданных позиций, даже когда
+     * в теле один объект: `[{"meta":{...},"id":"...","quantity":2.0}]`. Возвращаем такой же
+     * конверт: если кто-то снова объявит ответ `JsonObject`, тесты упадут
+     * «Expected a JsonObject but was a JsonArray» — как было на реальном аккаунте.
+     */
+    override suspend fun addPosition(type: String, id: String, body: JsonObject): JsonElement {
         record(body, NEW_POSITION)
         if (!ignoreWrites) {
             val link = body.obj("assortment")?.obj("meta")
@@ -182,7 +189,7 @@ class FakeMoySkladApi : MoySkladApi {
                 metaType = link.str("type") ?: "product",
             )
         }
-        return errorResponse()
+        return JsonArray().apply { add(errorResponse()) }
     }
 
     override suspend fun document(type: String, id: String, expand: String?): JsonObject =

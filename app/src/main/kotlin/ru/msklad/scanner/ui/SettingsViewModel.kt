@@ -1,6 +1,7 @@
 package ru.msklad.scanner.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -18,6 +19,9 @@ import ru.msklad.scanner.data.operationLog
 import ru.msklad.scanner.data.Settings
 import ru.msklad.scanner.data.RepositoryFactory
 import ru.msklad.scanner.data.settingsStore
+import ru.msklad.scanner.data.voiceNotesStore
+import ru.msklad.scanner.voice.VoiceModelManager
+import ru.msklad.scanner.voice.VoiceModelStatus
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -33,6 +37,7 @@ data class VerifiedDoc(val type: DocumentType, val doc: DocInfo)
 class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     private val store = settingsStore(app)
     private val base = offlineStore(app)
+    private val voiceModels = VoiceModelManager.get(app)
 
     private val _state = MutableStateFlow(SettingsState())
     val state: StateFlow<SettingsState> = _state
@@ -50,6 +55,31 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Текст журнала операций за 3 суток для сохранения пользователем. */
     fun exportOperationLog(): String = operationLog(getApplication<Application>()).exportText()
+
+    // ------------------------------------------------------------ голосовые заметки (1.14.0)
+
+    /** Состояние модели распознавания речи: загрузка, готовность, прогресс. */
+    val voiceModelStatus: StateFlow<VoiceModelStatus> = voiceModels.status
+
+    /** «Загрузить модель» в настройках: то же скачивание, что и с главного экрана. */
+    fun downloadVoiceModel() = voiceModels.download()
+
+    /** Ручной импорт заранее скачанных файлов модели (модель .tzf и silero_vad.onnx). */
+    fun importVoiceModel(uris: List<Uri>) =
+        voiceModels.importFiles(uris, getApplication<Application>().contentResolver)
+
+    /** Перечитать с диска состояние модели при возврате на экран настроек. */
+    fun refreshVoiceModel() = voiceModels.refresh()
+
+    fun voiceNotesCount(): Int = voiceNotesStore(getApplication<Application>()).count()
+
+    fun voiceNotesFileName(): String = voiceNotesStore(getApplication<Application>()).exportFileName()
+
+    /** Копия записной книжки для отправки через FileProvider: true — файл записан. */
+    fun exportVoiceNotesTo(file: java.io.File): Boolean =
+        voiceNotesStore(getApplication<Application>()).exportTo(file)
+
+    fun clearVoiceNotes() = voiceNotesStore(getApplication<Application>()).clear()
 
     /**
      * Результат последней синхронизации офлайн-режима (запускается переключателем на экране

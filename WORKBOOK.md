@@ -751,3 +751,69 @@ sha256 `631ff4d534b98814f6a3e8294d6e06e0380fa5a2a09d67929383cd7f4e34a719` (со�
 ## План голосовых заметок (2026-12-19)
 
 Анализ и план фичи «голосовые заметки» — в `voiceplan.md` (движок tinyasr, офлайн-диктовка, локальная записная книжка, отправка txt через нативное меню, очистка). Реализация не начата.
+
+## Голосовые заметки 1.14.0 — этапы 1–2 (2026-12-19)
+
+По `voiceplan.md`; ветка `feat/1.14.0-voice-notes`. Версия пока 1.13.1 / 26 (бамп и PR — после проверки на устройстве).
+
+- Движок: `tools/voicejni` (Rust, cdylib `libtinyasr_jni.so`, JNI-обёртка над Rust-API tinyasr);
+  исходники tinyasr вендорены в `tools/voicejni/third_party/tinyasr` (коммит 27a9038, GPL-3.0-or-later,
+  только `src/`, `include/`, `LICENSE`; модели не входят). Сборка на x86_64 проверена: `cargo build --release`,
+  символы `Java_ru_msklad_scanner_voice_TinyAsrNative_*` экспортируются.
+- CI (`.github/workflows/android-ci.yml`): перед `assembleDebug` — rustup (target `aarch64-linux-android`),
+  `cargo-ndk`, `cargo ndk -t arm64-v8a -o ../../app/src/main/jniLibs build --release --locked` → `.so` в `jniLibs`.
+  `testDebugUnitTest` и lint идут раньше и нативного слоя не требуют.
+- `app/.../voice/`: `TinyAsrNative.kt` (external + `isAvailable`), `VoiceEngine.kt` (Mutex, IO-поток, ленивая загрузка),
+  `VoiceRecorder.kt` (AudioRecord 16 кГц моно PCM16, лимит 60 с, паузы 300 мс по краям — без ведущей паузы модель
+  может вернуть пустой текст), `VoiceModels.kt` (URL, sha256, размеры: en-ru-uk.tzf 38 257 705 Б
+  `78ab8bfd…ee69`, silero_vad.onnx 2 327 524 Б `1a153a22…88e3`, ~38,7 МБ), `VoiceModelImport.kt` (роль файла),
+  `VoiceModelStore.kt` (скачивание с прогрессом и 3 попытками, sha256, SAF-импорт `.tzf` + `.onnx`),
+  `VoiceModelManager.kt` (один `StateFlow` статуса на процесс: `MISSING/DOWNLOADING/READY/ERROR`).
+- `data/VoiceNotesStore.kt`: `filesDir/voice/notes.tsv`, строка `dd.MM.yyyy HH:mm:ss<TAB>текст`, очистка табов/переводов
+  строк, битые строки пропускаются, `append/entries/count/clear/exportText/exportTo/exportFileName`.
+- UI: кнопка микрофона справа от «ВВОД» (3:1, `OnTouchListener`), окно записи с таймером (`FLAG_NOT_TOUCHABLE`,
+  чтобы ACTION_UP дошёл до кнопки), окно проверки текста (крестик-закрыть, очистить поле, «Сохранить в заметки»),
+  диалог «Модель не загружена» (скачать/выбрать файл/отмена) и окно прогресса загрузки — `ui/VoiceController.kt`.
+  Настройки: раздел «Голосовые заметки» — статус и прогресс модели, «Загрузить модель», «Выбрать файл модели»
+  (OpenMultipleDocuments), счётчик заметок, «Отправить записную книжку» (ACTION_SEND + FileProvider
+  `*.voicefileprovider`, копия в `cacheDir/voice/share/`), «Очистить записную книжку» с подтверждением.
+- Манифест: `RECORD_AUDIO`, FileProvider (`res/xml/voice_file_paths.xml`). Строки — в `strings.xml`.
+- Тесты: `VoiceNotesStoreTest` (10), `VoiceModelImportTest` (4).
+- Локально в песочнице Android SDK не поднимали (по указанию владельца): сборка Kotlin и юнит-тесты — на CI.
+- Осталось: проверить CI (сборка `.so` под arm64 и APK), затем на устройстве — сценарий из §11 плана
+  (микрофон, разрешение, загрузка/импорт модели, диктовка, сохранение, отправка txt, отсутствие модели,
+  устройство без arm64), бамп версии 1.14.0 / 27, PR, тег, релиз.
+
+## 1.14.0 — пре-релиз `latest` на сборку ветки (2026-12-19)
+
+Ветка `feat/1.14.0-voice-notes` (PR #13, не слита в `main`). Пре-релиз `latest` обновлён вручную на сборку ветки:
+
+- `latest` пересоздан на коммит `7b41f39` (до этого указывал на `d2fc59d` из `main`, 1.13.1): старый релиз и тег удалены,
+  новый релиз «Последняя сборка (debug APK)», `prerelease: true`, тег `latest` → `7b41f39`.
+- APK `msklad-debug.apk` (31 256 337 байт) взят из артефакта `msklad-debug-apk` зелёного прогона `7b41f39`
+  (run 50485335360: `testDebugUnitTest` + `lintDebug` + `.so` под arm64-v8a + `assembleDebug`). По манифесту APK:
+  `ru.msklad.scanner`, versionName 1.13.1, versionCode 26; внутри `lib/arm64-v8a/libtinyasr_jni.so` (1 146 624 байта).
+  sha256 APK `c3d740ed8388fa090cb2f32445d45caabfa0134dffa96046828bbd41b5228783` совпал с digest ассета.
+- В приложении GitHub для Android создать релиз или прикрепить APK нельзя (релизы там только смотрят и скачивают ассеты);
+  с телефона — через браузер в режиме «Версия для ПК» либо запуском `workflow_dispatch` (Actions → Run workflow) в приложении.
+- Осталось: проверка на устройстве по §11 `voiceplan.md`, затем бамп 1.14.0 / 27, merge PR #13, тег `v1.14.0`,
+  релиз «Версия 1.14.0».
+
+## 1.14.0 — исправление загрузки модели (ENOENT), пре-релиз `latest` (2026-12-19)
+
+Владелец на устройстве: «Не удалось скачать модель: /data/user/12/…/files/voice/model/en-ru-uk.tzf.part: open failed: ENOENT».
+
+- Причина: `VoiceModelStore.replaceFile` удалял `<target>.part` (`part.delete()`), а при скачивании source и был этим
+  файлом (`en-ru-uk.tzf.part` → `en-ru-uk.tzf`): `source.renameTo(part)` не находил source, `source.inputStream()`
+  падал с ENOENT. Загрузка доходила до конца, ошибка возникала на переносе; импорт через SAF не страдал.
+- Исправление: перенос вынесен в `voice/VoiceModelFiles.replace` — атомарный `renameTo(target)` (на Linux/Android
+  заменяет существующий файл), запасной путь через `<target>.new` (не совпадает с source). В `fetch` добавлено
+  `dest.parentFile?.mkdirs()`. Тесты: `VoiceModelFilesTest` (5, включая регрессию с source `<target>.part`).
+- CI: шаг «Установка cargo-ndk» теперь идемпотентен (`command -v cargo-ndk || cargo install cargo-ndk --locked`) —
+  после первого прогона `~/.cargo/bin` кэшируется и `cargo install` падал с «binary already exists».
+- Коммиты `22225dc` (исправление) и `445c95d` (CI) в ветке `feat/1.14.0-voice-notes`, PR #13. CI на `445c95d`
+  (run 50489041144) — success.
+- Пре-релиз `latest` пересоздан на `445c95d` (старый на `7b41f39` удалён): APK `msklad-debug.apk`
+  31 256 337 байт, sha256 `61276a2c8dd89987bd5cbb20dd2b3d324f4de865c249687e61130fe95a4a13dc` (совпал с digest ассета),
+  по манифесту 1.13.1 / 26, внутри `lib/arm64-v8a/libtinyasr_jni.so` (1 146 624 байта).
+- Владельцу: сначала удалить приложение (подпись debug-ключа меняется каждый прогон CI), затем поставить APK из `latest`.

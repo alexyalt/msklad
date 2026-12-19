@@ -1,10 +1,12 @@
 package ru.msklad.scanner.ui
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -63,6 +65,26 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /** Разрешение на микрофон для голосовых заметок (1.14.0). */
+    private val micPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            voice.onPermissionResult(granted)
+        }
+
+    /** Ручной выбор файлов модели: системный выбор документов, без разрешений на хранилище. */
+    private val voiceModelPick =
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            if (!uris.isNullOrEmpty()) voice.onModelFilesPicked(uris)
+        }
+
+    private val voice: VoiceController by lazy {
+        VoiceController(
+            this, binding,
+            requestMicPermission = { micPermission.launch(Manifest.permission.RECORD_AUDIO) },
+            pickModelFiles = { voiceModelPick.launch(arrayOf("*/*")) },
+        )
+    }
+
     private val renderer: MainScreenRenderer by lazy {
         MainScreenRenderer(this, binding, adapter, viewModel) { snapshot }
     }
@@ -99,6 +121,9 @@ class MainActivity : AppCompatActivity() {
         binding.fillLossButton.setOnClickListener { confirmFillLoss() }
         // Универсальный поиск по складам (1.11.0): одна лупа в строке П·О·С, рядом с кнопкой сканера.
         binding.stockSearchButton.setOnClickListener { showStockSearch() }
+
+        setupVoiceButton()
+        voice.attach()
 
         val submitOnDone = TextView.OnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE) {
@@ -184,12 +209,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        voice.release()
         camera.release()
         sounds.release()
         super.onDestroy()
     }
 
     // ------------------------------------------------------------ действия
+
+    /**
+     * Кнопка микрофона (1.14.0): нажал и держишь — запись, отпустил — распознавание и окно проверки.
+     * Не OnClickListener: нужны ACTION_DOWN/UP/CANCEL, поэтому OnTouchListener.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupVoiceButton() {
+        binding.voiceButton.setOnTouchListener { button, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    button.isPressed = true
+                    voice.onPressStart()
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    button.isPressed = false
+                    button.performClick()
+                    voice.onPressEnd()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    button.isPressed = false
+                    voice.onPressCancel()
+                    true
+                }
+                else -> false
+            }
+        }
+    }
 
     private fun submitManual() {
         viewModel.submit(

@@ -1,5 +1,6 @@
 package ru.msklad.scanner.api
 
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -66,13 +67,18 @@ interface MoySkladApi {
     /**
      * Новая позиция в уже существующем документе: товара в накладной ещё нет, обновлять нечего.
      * Тело — `assortment.meta` товара и количество.
+     *
+     * Ответ — **массив** созданных позиций (`JsonArray`), даже когда в теле один объект:
+     * `[{"meta":{...},"id":"...","quantity":2.0,...}]`. Поэтому возвращаем `JsonElement`,
+     * а не `JsonObject`: с `JsonObject` Gson падает «Expected a JsonObject but was a JsonArray»
+     * и новая позиция никогда не доезжает до документа (проверено на реальном API 2026-12-19).
      */
     @POST("entity/{type}/{id}/positions")
     suspend fun addPosition(
         @Path("type") type: String,
         @Path("id") id: String,
         @Body body: JsonObject,
-    ): JsonObject
+    ): JsonElement
 
     /** Справочник единиц измерения: у товара `uom` приходит только как meta-ссылка. */
     @GET("entity/uom")

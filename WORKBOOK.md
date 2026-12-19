@@ -9,11 +9,11 @@
 
 ## Состояние проекта
 
-- `main`, версия **1.9.0** (`versionCode` 17), тег `v1.9.0`, релиз «Версия 1.9.0» с `msklad-1.9.0-debug.apk`.
+- `main`, версия **1.13.1** (`versionCode` 26), тег `v1.13.1`, релиз «Версия 1.13.1» с `msklad-1.13.1-debug.apk`.
   Один модуль `app` (Kotlin, minSdk 24, compileSdk/targetSdk 34, ViewBinding, Retrofit + Gson + OkHttp,
   CameraX, ML Kit barcode-scanning).
-- Ветка `fix/1.8.1-sync-positions` слита в `main` merge-коммитом (PR №7), сборка main в Actions — success.
-  Активной рабочей ветки нет; следующая задача заводится от `main` 1.8.1.
+- Ветка `fix/1.13.1-add-position` слита в `main` merge-коммитом (PR #12, `c54fb4d`), сборка main в Actions — success.
+  Активной рабочей ветки нет; следующая задача заводится от `main` 1.13.1.
 - Ветки после приёмки 1.8.1 удалены: в origin и локально остался только `main`. Ветка `feat/1.8.0-hybrid`
   (другой подход к задаче 1.8.0, в `main` не влит) сохранена тегом `archive/feat-1.8.0-hybrid` — восстанавливать
   через `git branch feat/1.8.0-hybrid archive/feat-1.8.0-hybrid`, смешивать с `main` вслепую не нужно.
@@ -735,3 +735,15 @@ Gson падает «Expected a JsonObject but was a JsonArray», новая по
 - тесты: `DocumentRepositoryTest` — отказ сервера в массиве не превращается в успех; `AddPositionResponseTest` — контракт Retrofit + Gson против локального HTTP с массивом;
 - ветка `fix/1.13.1-add-position` (PR #12), CI на ветке — success (`testDebugUnitTest`, `assembleDebug`);
 - версия 1.13.1 / 26.
+
+## Релиз 1.13.1 (2026-12-19)
+
+Опубликовано: тег `v1.13.1` → `c54fb4d` (merge-коммит PR #12), релиз «Версия 1.13.1»
+https://github.com/alexyalt/msklad/releases/tag/v1.13.1, ассет `msklad-1.13.1-debug.apk` — 30 051 466 байт,
+sha256 `631ff4d534b98814f6a3e8294d6e06e0380fa5a2a09d67929383cd7f4e34a719` (совпал с digest ассета);
+по манифесту APK — `ru.msklad.scanner`, versionName `1.13.1`, versionCode `26`. APK — из артефакта `msklad-debug-apk`
+зелёной сборки `main` (run `50471828132`, `testDebugUnitTest` + `assembleDebug` — success).
+Пред-релиз `latest` пересобран на `c54fb4d` (sha256 тот же).
+
+- Ветка `fix/1.13.1-add-position` слита (PR #12); удаление ветки — по подтверждению владельца.
+- Осталось: ручной чек-лист §6 на устройстве (за владельцем); фикстуры «Приёмка 1.13.0» остались в тестовом аккаунте.

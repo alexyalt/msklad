@@ -1,17 +1,23 @@
 package ru.msklad.scanner.data
 
 import java.io.File
+import ru.msklad.scanner.AppText
+import ru.msklad.scanner.R
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /** Событие журнала операций: что случилось со строкой сканирования. */
-enum class OperationEvent(val code: String, val title: String) {
-    SCAN("+", "скан"),
-    ADJUST("~", "изменение"),
-    REMOVE("-", "удаление"),
-    SENT(">", "отправлено"),
-    FAIL("!", "ошибка"),
+enum class OperationEvent(val code: String, val titleRes: Int) {
+    SCAN("+", R.string.op_event_scan),
+    ADJUST("~", R.string.op_event_adjust),
+    REMOVE("-", R.string.op_event_remove),
+    SENT(">", R.string.op_event_sent),
+    FAIL("!", R.string.op_event_fail),
+    ;
+
+    /** Подпись события для выгрузки — из strings.xml (единый файл подписей). */
+    val title: String get() = AppText.get(titleRes)
 }
 
 /**
@@ -104,8 +110,8 @@ class OperationLog(
     fun exportText(): String {
         val format = SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.getDefault())
         val text = buildString {
-            append("# Журнал операций msklad. Глубина хранения: 3 суток.\n")
-            append("# Время;Тип;Склад откуда;Склад куда;Код товара;Количество;Событие\n")
+            append(AppText.get(R.string.operation_log_export_header))
+            append(AppText.get(R.string.operation_log_export_columns))
             for (record in records()) {
                 append(format.format(Date(record.at))).append(';')
                 append(record.type.journalLetter).append(';')

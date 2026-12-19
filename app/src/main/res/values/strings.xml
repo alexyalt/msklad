@@ -188,4 +188,66 @@
     <string name="stock_panel_need_code">Сначала введите код или выберите позицию</string>
     <string name="stock_panel_not_found">Позиция «%1$s» не найдена в справочнике остатков</string>
     <string name="stock_directory_empty">Справочник остатков не загружен. Загрузите его в настройках.</string>
+
+    <!-- ================================================================ -->
+    <!-- Подписи из кода (data/api/ui-модели). Читаются через AppText.get  -->
+    <!-- (R.string.…): у data/api нет Context, контекст ставит MskladApp.   -->
+    <!-- ================================================================ -->
+
+    <!-- Ошибки сети и сервера -->
+    <string name="error_no_connection">Нет связи с сервером МойСклад. Проверьте интернет.</string>
+    <string name="error_http_auth">Неверный логин или пароль, либо нет прав доступа</string>
+    <string name="error_http_not_found">Объект не найден</string>
+    <string name="error_http_too_many">Слишком много запросов, повторите чуть позже</string>
+    <string name="error_http_code">Ошибка API (%1$d)</string>
+    <string name="error_with_detail">%1$s: %2$s</string>
+    <string name="error_unknown">Неизвестная ошибка</string>
+    <string name="error_log_file_open">не удалось открыть файл для записи</string>
+
+    <!-- Документы и товары -->
+    <string name="field_store">склад</string>
+    <string name="field_target_store">склад-получатель</string>
+    <string name="error_doc_field_missing">В документе «%1$s» не указан %2$s</string>
+    <string name="error_product_not_found">Товар с кодом или штрихкодом «%1$s» не найден</string>
+    <string name="error_doc_number_required">Укажите номер или ID документа «%1$s»</string>
+    <string name="error_doc_bad_request">МойСклад не принял запрос документа «%1$s»</string>
+    <string name="error_doc_not_found">Документ «%1$s» не найден</string>
+    <string name="error_doc_not_found_input">Документ «%1$s» «%2$s» не найден</string>
+    <string name="error_move_target_missing">В перемещении не указан склад-получатель</string>
+    <string name="doc_move_lower">перемещение</string>
+    <string name="doc_supply_lower">оприходование</string>
+    <string name="doc_loss_lower">списание</string>
+
+    <!-- Статусы загрузки и синхронизации -->
+    <string name="stage_loading_barcodes">Загружаем штрихкоды: %1$d из %2$d</string>
+    <string name="stage_stock_quantities">Остатки по складам: %1$d позиций</string>
+    <string name="stage_stock_items">Номенклатура: %1$d позиций</string>
+    <string name="stage_check_delivery">Проверяем доставку: %1$s</string>
+    <string name="stage_send_document">Отправляем %1$s: %2$d поз.</string>
+    <string name="sync_not_confirmed">Сервер не подтвердил количество по товару %1$s</string>
+    <string name="sync_no_quantity">В документе нет нужного количества</string>
+    <string name="sync_duplicate">В документе несколько строк товара, целевое количество меньше остальных — сведите строки вручную</string>
+
+    <!-- Печать этикеток -->
+    <string name="label_error_code_required">Введите код или штрихкод товара</string>
+    <string name="label_error_login_required">Сначала введите логин и пароль на стартовом экране</string>
+    <string name="label_error_count">Количество: целое число не меньше 1</string>
+    <string name="label_error_no_print_server">Не задан адрес сервера печати в настройках</string>
+    <string name="error_print_bad_address">Неверный адрес сервера печати</string>
+    <string name="error_print_http">Сервер печати вернул ошибку (HTTP %1$d)</string>
+    <string name="error_print_unexpected">Неожиданный ответ сервера печати</string>
+    <string name="error_print_unreachable">Сервер печати недоступен. Проверьте VPN (Tailscale/ZeroTier), адрес и что сервер запущен.</string>
+
+    <!-- Журнал операций и лента сети -->
+    <string name="operation_log_export_header"># Журнал операций msklad. Глубина хранения: 3 суток.\n</string>
+    <string name="operation_log_export_columns"># Время;Тип;Склад откуда;Склад куда;Код товара;Количество;Событие\n</string>
+    <string name="op_event_scan">скан</string>
+    <string name="op_event_adjust">изменение</string>
+    <string name="op_event_remove">удаление</string>
+    <string name="op_event_sent">отправлено</string>
+    <string name="op_event_fail">ошибка</string>
+    <string name="network_log_quantity">кол-во %1$s</string>
+    <string name="network_log_no_connection">← нет связи: %1$s</string>
+    <string name="network_log_ms"> · %1$d мс</string>
+    <string name="default_uom">шт</string>
 </resources>

@@ -57,7 +57,7 @@ class SettingsActivity : AppCompatActivity() {
             runCatching {
                 contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(viewModel.exportOperationLog().toByteArray(Charsets.UTF_8))
-                } ?: error("не удалось открыть файл для записи")
+                } ?: error(getString(R.string.error_log_file_open))
             }.onSuccess {
                 Snackbar.make(binding.root, R.string.log_saved, Snackbar.LENGTH_LONG).show()
             }.onFailure { e ->

@@ -553,3 +553,131 @@ sha256 APK `af188288…779dac` (29 997 196 байт) совпал с digest ас
 
 После релиза удалены ветки `feat/1.11.0-stock-search` и `feat/1.10.0-offline-fixes` (локально и в origin);
 в репозитории осталась одна ветка `main`.
+
+## Подготовка к рефакторингу 1.13.0 (2026-12-17)
+
+Ветка `refactor/1.13.0-structure` от `main` (ff210c1, CI — success). **Рефакторинг ещё не начат**:
+код приложения не менялся, версия осталась 1.12.0 / 24.
+
+Что лежит в ветке:
+- `docs/REFACTORING.md` — план рефакторинга 1.13.0: зачем, принципы, инварианты (формат базы schema 3,
+  `StockDirectory.SCHEMA = 2`, порядок оприходование → списание → перемещение, PUT `positions/{id}`,
+  формат `operations.log` и выгрузки журнала, ключи настроек), этапы 0–7, критерии готовности,
+  ручной чек-лист на устройстве, список того, чего сознательно не делаем.
+- `app/src/test/kotlin/ru/msklad/scanner/refactor/` — 7 файлов контрактных тестов (39 @Test) на ранее
+  не покрытые чистые модули: `formatQuantity`/`withUom`, `api/Json.kt`, `OfflineExport`, `Settings`,
+  `PrintServerAddress.parse`, `DocumentType.apiName`/`journalLetter`, `normalizeCode`; там же README.
+  Эти тесты — страховочная сетка: в рефакторинге они не меняются и должны остаться зелёными.
+
+Почему рефакторинг нужен, но точечный: `MainViewModel` (830 строк), `MainActivity` (766),
+`DocumentRepository` (698) смешивают ответственности; три ViewModel сами создают `SettingsStore`
+и `DocumentRepository(ApiFactory.create(...))`. Архитектуру и зависимости не переписываем.
+
+PR #11 (`refactor/1.13.0-structure` → `main`), коммит `435944c`, CI — success (`testDebugUnitTest` + `assembleDebug`).
+Старые 186 тестов и 39 новых контрактных зелёные. Влитие в `main` — после решения пользователя.
+
+
+## Рефакторинг 1.13.0 — ход работ (ветка refactor/1.13.0-structure, PR #11)
+
+### Этап 1 — DocumentRepository развязан (коммит a755312 + 6526ba8, CI success)
+- `DocumentRepository.kt` 698 → 62 строки: фасад с прежним публичным API, делегирует в:
+  `DocumentLocator` (поиск/чтение документов, поиск товара для этикеток), `BaseLoader` (база остатков
+  двух складов + штрихкоды), `StockDirectoryLoader` (тяжёлый справочник), `PositionWriter`
+  (позиции, сводка количеств, `putPositions`, `deliveredQuantities`, `withRateLimitRetry`).
+- Общее вынесено в `UomResolver` (кэш `entity/uom`, один на репозиторий), `MoySkladJson` (`cardBarcodes`,
+  `barcodes`, `uuidOf`, `stockQuantity`, `StockRow`), `MoySkladConstants` (лимиты и поля), `RepositoryReports`
+  (`BaseLoad`, `PushReport`, `FailedLine`, `WriteReport`). Тела методов не менялись.
+- Первый прогон CI упал на двух недостающих импортах (`ApiException` в `BaseLoader`, `href` в
+  `PositionWriter`) — исправлено вторым коммитом, CI success. Старые тесты не менялись.
+
+### Этап 2 — MainViewModel (часть 2a; коммиты 5eed97d, затем фиксы, CI success)
+- `data/JournalEditor.kt`: `JournalEditor` (add, adjust → sealed `Adjust`, remove, clear, markSent →
+  `Marked`, fillLoss/applyFillLoss) и `ScanDedup` (окно 1200 мс). Чистые, без Android.
+- `ui/NetworkFeed.kt`: кольцевой буфер ленты запросов (80 символов, 12 строк, показ 5).
+- `ui/ResultRenderer.kt` + `UiText`: `idle`, `documentTitle`, `summary`, `outcome` (строки итога
+  синхронизации, `OutcomeView`), тексты и порядок строк прежние.
+- `ui/SyncFlow.kt` + `SyncHost`, `DirectoryLoad`: загрузка базы, справочника, отправка, проверка
+  доставки, `resolveDoc`, `apply`; корутины, `busy`, статус и `repository()` остались во ViewModel.
+- `MainViewModel` 830 → 622 строки, реализует `SyncHost`. Попутно исправлены две ошибки компиляции
+  (конфликт `lastSyncAt` с `StateFlow` → `currentLastSyncAt`; `failTask` снова private) и
+  экранирование `$` в плейсхолдерах теста `ResultRendererTest`.
+- Новые тесты (37): `JournalEditorTest` (19), `ResultRendererTest` (10), `NetworkFeedTest` (8).
+
+Осталось до конца этапа 2: вынести из `MainViewModel` ввод кодов (`onScanned`/`submit`/`add`/`find`),
+настройки (`settings`/`reload`/`setStockSearchEnabled`/`selectableTypes`) и обвязку запуска
+сетевых сценариев — цель ≤ 300 строк. Затем этапы 3–7 по плану.
+
+
+### Этап 2b — MainViewModel доведён до ≤ 300 строк (коммит 5591d05 + фикс импорта, CI success)
+- `ui/JournalActions.kt` + `JournalHost` (расширяет `SyncHost`): `onScanned`, `submit`, `add`, `adjust`,
+  `remove`, `clearJournal`, `fillLoss`, `markSent`, `refreshIdle`; дедупликация внутри (`ScanDedup`),
+  часы для неё передаются параметром `elapsed` (по умолчанию `SystemClock.elapsedRealtime`).
+- `ui/ScreenSettings.kt` + `SettingsHost`: `reload`, `setStockSearchEnabled`, `setDocType`, `setScannerOn`,
+  `findStockItem`, `documentName`, `selectableTypes`, `storeItems`; текущие настройки (`current`) живут здесь.
+- `ui/NetworkRunner.kt` + `NetworkHost`: общая обвязка `run(titleRes) { ... }` (busy, живая лента, статус,
+  ошибка) и переехавшая из ViewModel лента `NetworkFeed` (`onLine`, `renderProgress`).
+- `data/OperationRecorder.kt`: запись операции в файловый журнал (было `logOperation`).
+- `ui/ResultRenderer.kt`: добавлен `AndroidUiText(context)` — `UiText` поверх `getString`.
+- `MainViewModel` 622 → 299 строк, реализует `JournalHost`, `NetworkHost`, `SettingsHost`; публичный API
+  не менялся. Первый прогон CI упал на забытом импорте `OperationRecorder` — исправлено, CI success.
+
+### Этап 3 — одна точка сборки зависимостей (коммит ce60c65, CI success)
+- `data/RepositoryFactory.kt`: `RepositoryFactory.create(settings, onNetworkLine)` — единственное место
+  вызова `ApiFactory.create`; им пользуются `MainViewModel`, `SettingsViewModel`, `LabelViewModel`.
+- `Prefs` получил `getInt`/`putInt` (реализации в `AndroidPrefs` и тестовом `MapPrefs`).
+- `SettingsStore` переведён на `Prefs` (ключи и файл «settings» прежние), обвязка — `settingsStore(context)`.
+- В `ui/*` не осталось прямых `ApiFactory.create` и `SettingsStore(...)`.
+- Новый `SettingsStoreTest` (8 тестов): значения по умолчанию, старые ключи, `coerceIn` для `batch_size`,
+  сохранение/чтение, границы при сохранении, чужие ключи не трогаются, `hasCredentials`.
+
+
+### Этап 4 — MainActivity 766 → 320 строк (коммит 36ce550, CI success)
+- `ui/adapters/`: `JournalAdapter`, `StoreItemAdapter`, `StockSearchAdapter` — по файлу на адаптер, тела без изменений.
+- `ui/dialogs/`: `StoreItemsDialog`, `StockSearchDialog` — окна выбора склада и поиска по справочнику; разметка,
+  тексты и порядок действий прежние; выбор позиции по-прежнему возвращает колбэк на экран.
+- Маппинг кнопок документов: `docButtons: Map<Int, DocumentType>` + `docButtonId`/`docFromButtonId`.
+- В `MainViewModel` перенесены помощники полей ввода: `pickCode`, `pickQuantity`, `pickStockCode`, `copyCode`,
+  `quantityAfterStep` (тексты и правила прежние: код или название, остаток на складе, шаг ±1 не ниже нуля).
+- Дополнительно (чтобы выполнить критерий ≤ 350 строк): `ui/CameraController.kt` — камера, превью, анализ
+  штрихкодов и кнопка сканера (разрешение и фокус переданы лямбдами); `ui/MainScreenRenderer.kt` — отрисовка
+  журнала, шапки, кнопок, статуса, занятости и результата; `ui/ResultView.kt` — `ResultView`, `Highlight`, `Sound`.
+- `MainActivity` 766 → 320 строк; поведение на устройстве не менялось (чек-лист §6 — на устройстве).
+
+### Этап 5 — OfflineCodec без `@Suppress("UNCHECKED_CAST")` (коммит 7dbde68, CI success)
+- Два места разбора с диска (`OfflineSnapshot.sanitized`, `StockDirectory.sanitizedDirectory`) переписаны на
+  типизированные хелперы: `orElse(fallback)`, `texts()`, `objects<T>()`, `numberOrNull()`, `mapOrNull()` —
+  проверяемые касты вместо ручных unchecked-приведений. Аннотации `@Suppress` в файле больше нет.
+- Поведение прежнее: все ветки `OfflineCodecTest` и `OfflineStoreTest` (битые данные, null, пустые элементы,
+  неизвестные типы, baseline) прошли без изменений.
+
+### Этап 6 — статические проверки в CI (коммит 8a9f369, CI success)
+- В `.github/workflows/android-ci.yml` добавлены шаг `./gradlew lintDebug` (отчёт, `continue-on-error: true`,
+  сборку не валит) и выгрузка отчёта артефактом `msklad-lint-report` (html/txt, 14 дней).
+- Шаг выполнен в CI успешно; `testDebugUnitTest` и `assembleDebug` — success.
+
+### Подписи в одном файле — `res/values/strings.xml` (коммит 7de3d81, CI success)
+- Весь текст, который видит пользователь, сведён в `app/src/main/res/values/strings.xml` (168 → 215 строк):
+  добавлен блок «Подписи из кода» (ошибки сети и сервера, документы и товары, статусы загрузки и синхронизации,
+  печать этикеток, журнал операций и лента сети).
+- Добавлены `AppText` (`get(resId, args)`; в JVM-тестах — подмена `useResolver`) и `MskladApp`
+  (`Application`, `AppText.init(this)`; в манифесте `android:name=".MskladApp"`).
+- `data`/`api` читают подписи через `AppText.get`: `ApiException`, `NetworkLog`, `DocumentLocator`, `BaseLoader`,
+  `StockDirectoryLoader`, `SyncEngine`, `LabelClient`, `OperationLog` (подписи событий и заголовок выгрузки),
+  `UomResolver` (`default_uom`), `Documents` — `titleRes`/`lowerTitleRes` для подписей типа документа.
+- `ui/LabelViewModel` и `SettingsActivity` — через `R.string.…`.
+- Разметка: `item_journal.xml` — `−`/`+` теперь `@string/quantity_minus`/`@string/quantity_plus`.
+- Сознательно не вынесено: буквы `П/О/С` (`DocumentType.journalLetter` — формат `operations.log` и выгрузки,
+  по нему читаются старые записи) и строки logcat (`SoundPlayer`).
+- Тесты: `testing/TestStrings` читает тот же `strings.xml` с JVM (без Android), подключён в `NetworkLogTest`,
+  `OperationLogTest`, `SyncEngineTest`, `BarcodeBaseLoadTest`, `DocumentRepositoryTest`.
+- Документация: `README.md` — раздел «Где менять подписи»; `ARCHITECTURE.md` — карта модулей 1.13.0,
+  раздел «Подписи (1.13.0)» и запись в журнале изменений архитектуры.
+
+## Версия 1.13.0 (релиз)
+
+Версия в `build.gradle.kts`: **1.13.0 / 25** (было 1.12.0 / 24). В релиз вошла вся работа из ветки
+`refactor/1.13.0-structure`: структурный рефакторинг этапов 0–7 (DocumentRepository, MainViewModel, MainActivity,
+OfflineCodec, CI-lint, документация) и вынос всех подписей в один файл `res/values/strings.xml`.
+- Ветка `refactor/1.13.0-structure` слита в `main` (PR #11) merge-коммитом; тег `v1.13.0` и релиз
+  «Версия 1.13.0» с `msklad-1.13.0-debug.apk` — APK из артефакта зелёной сборки merge-коммита `main`
+  (sha256 сверен с digest ассета, versionName/versionCode — по манифесту APK).

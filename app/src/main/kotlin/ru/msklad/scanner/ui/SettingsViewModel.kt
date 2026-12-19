@@ -11,14 +11,13 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import ru.msklad.scanner.R
 import ru.msklad.scanner.api.ApiException
-import ru.msklad.scanner.api.ApiFactory
 import ru.msklad.scanner.data.DocInfo
-import ru.msklad.scanner.data.DocumentRepository
 import ru.msklad.scanner.data.DocumentType
 import ru.msklad.scanner.data.offlineStore
 import ru.msklad.scanner.data.operationLog
 import ru.msklad.scanner.data.Settings
-import ru.msklad.scanner.data.SettingsStore
+import ru.msklad.scanner.data.RepositoryFactory
+import ru.msklad.scanner.data.settingsStore
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -32,7 +31,7 @@ data class SettingsState(
 data class VerifiedDoc(val type: DocumentType, val doc: DocInfo)
 
 class SettingsViewModel(app: Application) : AndroidViewModel(app) {
-    private val store = SettingsStore(app)
+    private val store = settingsStore(app)
     private val base = offlineStore(app)
 
     private val _state = MutableStateFlow(SettingsState())
@@ -144,8 +143,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         if (kept.size != current.size) base.saveDocs(kept.values)
     }
 
-    private fun newRepository(settings: Settings) =
-        DocumentRepository(ApiFactory.create(settings.login, settings.password))
+    private fun newRepository(settings: Settings) = RepositoryFactory.create(settings)
 
     private fun unexpected(e: Exception): String = getApplication<Application>().getString(
         R.string.error_unexpected,

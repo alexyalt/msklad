@@ -5,6 +5,8 @@ import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
 import okio.Buffer
+import ru.msklad.scanner.AppText
+import ru.msklad.scanner.R
 import java.io.IOException
 import java.math.BigDecimal
 import java.util.concurrent.TimeUnit
@@ -39,7 +41,12 @@ class NetworkLogInterceptor(
         val response = try {
             chain.proceed(request)
         } catch (e: IOException) {
-            onLine("← нет связи: " + (e.message ?: e::class.java.simpleName).take(NetworkLog.MAX_TEXT))
+            onLine(
+                AppText.get(
+                    R.string.network_log_no_connection,
+                    (e.message ?: e::class.java.simpleName).take(NetworkLog.MAX_TEXT),
+                )
+            )
             throw e
         }
         val millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
@@ -48,7 +55,7 @@ class NetworkLogInterceptor(
             buildString {
                 append("← ").append(response.code)
                 if (error != null) append(" · ").append(error)
-                append(" · ").append(millis).append(" мс")
+                append(AppText.get(R.string.network_log_ms, millis))
             }
         )
         return response
@@ -96,7 +103,7 @@ object NetworkLog {
         val quantity = obj?.get("quantity")?.takeIf { it.isJsonPrimitive }?.let {
             runCatching { it.asDouble }.getOrNull()
         }
-        if (quantity != null) return "кол-во " + formatNumber(quantity)
+        if (quantity != null) return AppText.get(R.string.network_log_quantity, formatNumber(quantity))
         return compact(raw)
     }
 

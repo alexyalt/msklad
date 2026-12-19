@@ -164,88 +164,98 @@ data class Migration(
 
 // ------------------------------------------------------------------ защита от null с диска
 
-@Suppress("USELESS_CAST", "UNCHECKED_CAST")
+/**
+ * Значение с диска в нужном типе или запасное. Поля моделей объявлены не-null, но Gson мог
+ * записать в них null (или чужой тип), поэтому значение читается как «что угодно» и проверяется
+ * обычным проверяемым кастом — без ручных unchecked-приведений по всему разбору.
+ */
+private inline fun <reified T> Any?.orElse(fallback: T): T = this as? T ?: fallback
+
+/** Список строк с диска: null, не-список и не-строки отбрасываются, пустые не нужны. */
+private fun Any?.texts(): List<String> =
+    (this as? List<*>)?.mapNotNull { it as? String }?.filter { it.isNotBlank() } ?: emptyList()
+
+/** Список объектов нужного типа с диска: null и чужие элементы отбрасываются. */
+private inline fun <reified T> Any?.objects(): List<T> =
+    (this as? List<*>)?.mapNotNull { it as? T } ?: emptyList()
+
+/** Необязательное число с диска: не число — значит «значения нет» (например, baseline). */
+private fun Any?.numberOrNull(): Double? = this as? Double
+
+/** Карта «склад → количество» с диска: не карта — разбирает вызывающий. */
+private fun Any?.mapOrNull(): Map<*, *>? = this as? Map<*, *>
+
 private fun OfflineSnapshot.sanitized(): OfflineSnapshot {
-    val safeItems = (items as List<OfflineItem>?).orEmpty().mapNotNull { item ->
-        if (item === null) return@mapNotNull null
-        val href = (item.href as String?).orEmpty()
+    val safeItems = items.objects<OfflineItem>().mapNotNull { item ->
+        val href = item.href.orElse("")
         if (href.isBlank()) return@mapNotNull null
         OfflineItem(
             href = href,
-            name = (item.name as String?).orEmpty(),
-            code = (item.code as String?).orEmpty(),
-            article = (item.article as String?).orEmpty(),
-            barcode = (item.barcode as String?).orEmpty(),
-            barcodes = (item.barcodes as List<String>?).orEmpty()
-                .mapNotNull { barcode -> barcode as String? }
-                .filter { it.isNotBlank() },
-            uom = (item.uom as String?).orEmpty(),
-            metaType = (item.metaType as String?)?.takeIf { it.isNotBlank() } ?: "product",
-            sourceQty = (item.sourceQty as Double?) ?: 0.0,
-            targetQty = (item.targetQty as Double?) ?: 0.0,
+            name = item.name.orElse(""),
+            code = item.code.orElse(""),
+            article = item.article.orElse(""),
+            barcode = item.barcode.orElse(""),
+            barcodes = item.barcodes.texts(),
+            uom = item.uom.orElse(""),
+            metaType = item.metaType.orElse("").takeIf { it.isNotBlank() } ?: "product",
+            sourceQty = item.sourceQty.orElse(0.0),
+            targetQty = item.targetQty.orElse(0.0),
         )
     }
-    val safeEntries = (entries as List<JournalEntry>?).orEmpty().mapNotNull { entry ->
-        if (entry === null) return@mapNotNull null
-        val type = (entry.docType as DocumentType?) ?: DocumentType.MOVE
-        val state = (entry.state as LineState?) ?: LineState.QUEUED
+    val safeEntries = entries.objects<JournalEntry>().mapNotNull { entry ->
+        val type = entry.docType.orElse(DocumentType.MOVE)
+        val state = entry.state.orElse(LineState.QUEUED)
         JournalEntry(
-            seq = (entry.seq as Long?) ?: 0L,
-            code = (entry.code as String?).orEmpty(),
-            name = (entry.name as String?).orEmpty(),
-            productHref = (entry.productHref as String?).orEmpty(),
-            quantity = (entry.quantity as Double?) ?: 0.0,
+            seq = entry.seq.orElse(0L),
+            code = entry.code.orElse(""),
+            name = entry.name.orElse(""),
+            productHref = entry.productHref.orElse(""),
+            quantity = entry.quantity.orElse(0.0),
             docType = type,
-            uom = (entry.uom as String?).orEmpty(),
+            uom = entry.uom.orElse(""),
             state = state,
-            error = (entry.error as String?).orEmpty(),
-            createdAt = (entry.createdAt as Long?) ?: 0L,
-            sentAt = (entry.sentAt as Long?) ?: 0L,
+            error = entry.error.orElse(""),
+            createdAt = entry.createdAt.orElse(0L),
+            sentAt = entry.sentAt.orElse(0L),
             // База появилась в 1.8.1. Пропустить её здесь — значит потерять точку отсчёта
             // при каждом чтении с диска и пересчитать количество заново на следующей отправке.
-            baseline = entry.baseline as Double?,
+            baseline = entry.baseline.numberOrNull(),
         )
     }.filter { it.seq > 0L }
     val maxSeq = safeEntries.maxOfOrNull { it.seq } ?: 0L
     return copy(
         schema = OfflineSnapshot.SCHEMA,
-        sourceName = (sourceName as String?).orEmpty(),
-        targetName = (targetName as String?).orEmpty(),
+        sourceName = sourceName.orElse(""),
+        targetName = targetName.orElse(""),
         items = safeItems,
         entries = safeEntries.sortedBy { it.seq },
-        nextSeq = maxOf((nextSeq as Long?) ?: 1L, maxSeq + 1),
+        nextSeq = maxOf(nextSeq.orElse(1L), maxSeq + 1),
     )
 }
 
-@Suppress("USELESS_CAST", "UNCHECKED_CAST")
 private fun StockDirectory.sanitizedDirectory(): StockDirectory {
-    val safeStores = (stores as List<StoreRef>?).orEmpty().mapNotNull { store ->
-        if (store === null) return@mapNotNull null
-        val href = (store.href as String?).orEmpty()
+    val safeStores = stores.objects<StoreRef>().mapNotNull { store ->
+        val href = store.href.orElse("")
         if (href.isBlank()) return@mapNotNull null
-        StoreRef(href, (store.name as String?).orEmpty())
+        StoreRef(href, store.name.orElse(""))
     }
-    val safeItems = (items as List<StockItem>?).orEmpty().mapNotNull { item ->
-        if (item === null) return@mapNotNull null
-        val href = (item.href as String?).orEmpty()
+    val safeItems = items.objects<StockItem>().mapNotNull { item ->
+        val href = item.href.orElse("")
         if (href.isBlank()) return@mapNotNull null
         val quantities = LinkedHashMap<String, Double>()
-        val rawStores: Map<*, *>? = item.stores as Map<*, *>?
-        rawStores?.forEach { (key, value) ->
+        item.stores.mapOrNull()?.forEach { (key, value) ->
             val storeHref = key as? String
             val quantity = value as? Double
             if (!storeHref.isNullOrBlank() && quantity != null) quantities[storeHref] = quantity
         }
         StockItem(
             href = href,
-            name = (item.name as String?).orEmpty(),
-            code = (item.code as String?).orEmpty(),
-            article = (item.article as String?).orEmpty(),
-            barcodes = (item.barcodes as List<String>?).orEmpty()
-                .mapNotNull { barcode -> barcode as String? }
-                .filter { it.isNotBlank() },
-            uom = (item.uom as String?).orEmpty(),
-            metaType = (item.metaType as String?)?.takeIf { it.isNotBlank() } ?: "product",
+            name = item.name.orElse(""),
+            code = item.code.orElse(""),
+            article = item.article.orElse(""),
+            barcodes = item.barcodes.texts(),
+            uom = item.uom.orElse(""),
+            metaType = item.metaType.orElse("").takeIf { it.isNotBlank() } ?: "product",
             stores = quantities,
         )
     }

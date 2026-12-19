@@ -41,9 +41,11 @@ data class Settings(
     }
 }
 
-class SettingsStore(context: Context) {
-    private val prefs = context.applicationContext
-        .getSharedPreferences("settings", Context.MODE_PRIVATE)
+/**
+ * Настройки поверх [Prefs], чтобы хранилище проверялось обычными JVM-тестами на `MapPrefs`.
+ * Ключи и формат значений — прежние (1.13.0); Android-обвязка — [settingsStore].
+ */
+class SettingsStore(private val prefs: Prefs) {
 
     fun load() = Settings(
         login = prefs.getString(KEY_LOGIN, "").orEmpty(),
@@ -59,17 +61,15 @@ class SettingsStore(context: Context) {
     )
 
     fun save(settings: Settings) {
-        prefs.edit()
-            .putString(KEY_LOGIN, settings.login)
-            .putString(KEY_PASSWORD, settings.password)
-            .putString(KEY_MOVE, settings.moveInput)
-            .putString(KEY_PRINT_SERVER, settings.printServer)
-            .putString(KEY_SUPPLY, settings.supplyInput)
-            .putString(KEY_LOSS, settings.lossInput)
-            .putBoolean(KEY_INTERNAL_BARCODES, settings.internalBarcodesOnly)
-            .putInt(KEY_BATCH, settings.batchSize.coerceIn(Settings.MIN_BATCH, Settings.MAX_BATCH))
-            .putBoolean(KEY_STOCK_SEARCH, settings.stockSearchEnabled)
-            .apply()
+        prefs.putString(KEY_LOGIN, settings.login)
+        prefs.putString(KEY_PASSWORD, settings.password)
+        prefs.putString(KEY_MOVE, settings.moveInput)
+        prefs.putString(KEY_PRINT_SERVER, settings.printServer)
+        prefs.putString(KEY_SUPPLY, settings.supplyInput)
+        prefs.putString(KEY_LOSS, settings.lossInput)
+        prefs.putBoolean(KEY_INTERNAL_BARCODES, settings.internalBarcodesOnly)
+        prefs.putInt(KEY_BATCH, settings.batchSize.coerceIn(Settings.MIN_BATCH, Settings.MAX_BATCH))
+        prefs.putBoolean(KEY_STOCK_SEARCH, settings.stockSearchEnabled)
     }
 
     private companion object {
@@ -84,3 +84,6 @@ class SettingsStore(context: Context) {
         const val KEY_STOCK_SEARCH = "stock_search_enabled"
     }
 }
+
+/** Хранилище настроек приложения: SharedPreferences «settings», как и до 1.13.0. */
+fun settingsStore(context: Context): SettingsStore = SettingsStore(AndroidPrefs(context, "settings"))

@@ -5,7 +5,9 @@ import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import ru.msklad.scanner.testing.TestStrings
 import ru.msklad.scanner.api.ApiException
 import ru.msklad.scanner.testing.FakeMoySkladApi
 
@@ -29,6 +31,11 @@ class DocumentRepositoryTest {
     )
 
     // ------------------------------------------------------------- quantities
+
+    @Before
+    fun setUp() {
+        TestStrings.install()
+    }
 
     @Test
     fun `две строки одного товара суммируются`() {

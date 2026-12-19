@@ -26,6 +26,12 @@ class AndroidPrefs(context: Context, name: String) : Prefs {
         prefs.edit().putLong(key, value).apply()
     }
 
+    override fun getInt(key: String, fallback: Int): Int = prefs.getInt(key, fallback)
+
+    override fun putInt(key: String, value: Int) {
+        prefs.edit().putInt(key, value).apply()
+    }
+
     override fun remove(vararg keys: String) {
         val editor = prefs.edit()
         for (key in keys) editor.remove(key)

@@ -14,5 +14,7 @@ interface Prefs {
     fun putBoolean(key: String, value: Boolean)
     fun getLong(key: String, fallback: Long): Long
     fun putLong(key: String, value: Long)
+    fun getInt(key: String, fallback: Int): Int
+    fun putInt(key: String, value: Int)
     fun remove(vararg keys: String)
 }

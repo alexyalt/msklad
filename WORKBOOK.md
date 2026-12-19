@@ -681,3 +681,10 @@ OfflineCodec, CI-lint, документация) и вынос всех подп
 - Ветка `refactor/1.13.0-structure` слита в `main` (PR #11) merge-коммитом; тег `v1.13.0` и релиз
   «Версия 1.13.0» с `msklad-1.13.0-debug.apk` — APK из артефакта зелёной сборки merge-коммита `main`
   (sha256 сверен с digest ассета, versionName/versionCode — по манифесту APK).
+- Подробности релиза (2026-12-19 08:30 UTC): merge-коммит `main` — `931c992`, зелёная сборка
+  `Android CI` run `50464860659` (`testDebugUnitTest`, `lintDebug`, `assembleDebug` — success).
+- Тег `v1.13.0` → `931c992`; релиз https://github.com/alexyalt/msklad/releases/tag/v1.13.0,
+  ассет `msklad-1.13.0-debug.apk` — 30 051 466 байт,
+  sha256 `56af8e4d45f0393f6235652d4ca36744e7acef4b6ba905018b0da88748968283` (совпал с digest ассета);
+  по манифесту APK — `ru.msklad.scanner`, versionName `1.13.0`, versionCode `25`.
+- Ветка `refactor/1.13.0-structure` слита (PR #11); удаление ветки — по подтверждению владельца.

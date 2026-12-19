@@ -1,5 +1,7 @@
 package ru.msklad.scanner.ui
 
+import android.content.ClipData
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.view.inputmethod.InputMethodManager
@@ -8,9 +10,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
@@ -24,6 +28,11 @@ import ru.msklad.scanner.data.Settings
 import ru.msklad.scanner.data.SettingsStore
 import ru.msklad.scanner.data.formatDocMoment
 import ru.msklad.scanner.databinding.ActivitySettingsBinding
+import ru.msklad.scanner.voice.VoiceModelState
+import ru.msklad.scanner.voice.VoiceModelStatus
+import ru.msklad.scanner.voice.VoiceModels
+import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -50,6 +59,9 @@ class SettingsActivity : AppCompatActivity() {
     /** Проверенные документы: имя и время показываем под полем без сети. */
     private val cachedDocs = mutableMapOf<DocumentType, DocInfo>()
 
+    /** Последнее состояние модели распознавания: по переходу DOWNLOADING → READY показываем «загружена». */
+    private var voiceModelStatus: VoiceModelStatus? = null
+
     /** Сохранение лога через системный выбор файла: без разрешений на хранилище. */
     private val createLogDocument =
         registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
@@ -67,6 +79,13 @@ class SettingsActivity : AppCompatActivity() {
                     Snackbar.LENGTH_LONG,
                 ).show()
             }
+        }
+
+    /** Ручной выбор файлов модели через системный выбор документов (можно несколько за раз). */
+    private val openVoiceModelFiles =
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            if (uris.isNullOrEmpty()) return@registerForActivityResult
+            viewModel.importVoiceModel(uris)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -90,6 +109,10 @@ class SettingsActivity : AppCompatActivity() {
         // «Начать» больше не ходит на сервер: сохраняет настройки и сразу возвращает в сканер.
         binding.startButton.setOnClickListener { collectSettings()?.let(viewModel::start) }
         binding.downloadLogButton.setOnClickListener { createLogDocument.launch(logFileName()) }
+        binding.voiceModelLoadButton.setOnClickListener { viewModel.downloadVoiceModel() }
+        binding.voiceModelImportButton.setOnClickListener { openVoiceModelFiles.launch(arrayOf("*/*")) }
+        binding.voiceSendButton.setOnClickListener { shareVoiceNotes() }
+        binding.voiceClearButton.setOnClickListener { confirmClearVoiceNotes() }
         binding.loadBaseButton.setOnClickListener { startRemote { main.loadBase() } }
         binding.sendButton.setOnClickListener { startRemote { main.sync() } }
         // Единственное управление справочником — переключатель. Сохраняется сразу (возврат в сканер не требует
@@ -107,6 +130,7 @@ class SettingsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { viewModel.state.collect { render(it) } }
+                launch { viewModel.voiceModelStatus.collect { renderVoiceModel(it) } }
                 launch {
                     viewModel.started.collect {
                         startActivity(MainActivity.intent(this@SettingsActivity))
@@ -209,6 +233,98 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         renderOfflineLines(viewModel.savedSummary())
+        viewModel.refreshVoiceModel()
+        renderVoiceNotes()
+    }
+
+    // ------------------------------------------------------------ голосовые заметки (1.14.0)
+
+    /** Статус модели, прогресс загрузки и кнопки; итог «загружена» — только по переходу из DOWNLOADING. */
+    private fun renderVoiceModel(status: VoiceModelStatus) {
+        val previous = voiceModelStatus
+        voiceModelStatus = status
+        val loading = status.state == VoiceModelState.DOWNLOADING
+        binding.voiceModelLoadButton.isEnabled = !loading
+        binding.voiceModelImportButton.isEnabled = !loading
+        binding.voiceModelProgress.visibility = if (loading && !status.importing) View.VISIBLE else View.GONE
+        binding.voiceModelProgress.progress =
+            if (status.totalBytes > 0L) ((status.progressBytes * 100) / status.totalBytes).toInt().coerceIn(0, 100) else 0
+        binding.voiceModelStatus.text = when (status.state) {
+            VoiceModelState.READY -> getString(R.string.voice_model_status_ready)
+            VoiceModelState.MISSING -> getString(R.string.voice_model_status_missing, VoiceModels.totalMegabytes())
+            VoiceModelState.DOWNLOADING -> if (status.importing) {
+                getString(R.string.voice_model_importing)
+            } else {
+                getString(
+                    R.string.voice_model_downloading,
+                    VoiceModels.megabytes(status.progressBytes),
+                    VoiceModels.megabytes(status.totalBytes),
+                )
+            }
+            VoiceModelState.ERROR -> getString(R.string.voice_model_status_error, status.error.orEmpty())
+        }
+        val wasLoading = previous?.state == VoiceModelState.DOWNLOADING
+        val wasImporting = previous?.importing == true
+        if (wasLoading && status.state == VoiceModelState.READY) {
+            val res = if (wasImporting) R.string.voice_model_import_done else R.string.voice_model_download_done
+            Snackbar.make(binding.root, res, Snackbar.LENGTH_LONG).show()
+        }
+    }
+
+    /** Счётчик заметок и видимость кнопок отправки/очистки: при пустой книжке их нет. */
+    private fun renderVoiceNotes() {
+        val count = viewModel.voiceNotesCount()
+        binding.voiceNotesStatus.text =
+            if (count == 0) getString(R.string.voice_notes_status_empty)
+            else getString(R.string.voice_notes_status_count, count)
+        val visible = if (count > 0) View.VISIBLE else View.GONE
+        binding.voiceSendButton.visibility = visible
+        binding.voiceClearButton.visibility = visible
+    }
+
+    /**
+     * «Отправить записную книжку»: копия txt в cacheDir/voice/share, FileProvider и нативное меню
+     * «Поделиться». Сеть и новые разрешения не нужны — файл уходит через выбранное пользователем приложение.
+     */
+    private fun shareVoiceNotes() {
+        if (viewModel.voiceNotesCount() == 0) {
+            Snackbar.make(binding.root, R.string.voice_notes_file_empty, Snackbar.LENGTH_LONG).show()
+            return
+        }
+        runCatching {
+            val dir = File(cacheDir, "voice/share")
+            dir.mkdirs()
+            dir.listFiles()?.forEach { it.delete() }
+            val file = File(dir, viewModel.voiceNotesFileName())
+            if (!viewModel.exportVoiceNotesTo(file)) throw IOException(file.name)
+            val uri = FileProvider.getUriForFile(this, "$packageName.voicefileprovider", file)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, getString(R.string.voice_notes_share_subject))
+                clipData = ClipData.newUri(contentResolver, "voice-notes", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(send, getString(R.string.voice_notes_share_title)))
+        }.onFailure { e ->
+            Snackbar.make(
+                binding.root,
+                getString(R.string.voice_notes_share_error, e.message ?: e::class.java.simpleName),
+                Snackbar.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    private fun confirmClearVoiceNotes() {
+        MaterialAlertDialogBuilder(this)
+            .setMessage(R.string.voice_notes_clear_confirm)
+            .setPositiveButton(R.string.voice_notes_clear) { _, _ ->
+                viewModel.clearVoiceNotes()
+                renderVoiceNotes()
+                Snackbar.make(binding.root, R.string.voice_notes_cleared, Snackbar.LENGTH_LONG).show()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     private fun renderOfflineLines(lines: List<String>) {

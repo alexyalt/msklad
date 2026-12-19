@@ -751,3 +751,35 @@ sha256 `631ff4d534b98814f6a3e8294d6e06e0380fa5a2a09d67929383cd7f4e34a719` (со�
 ## План голосовых заметок (2026-12-19)
 
 Анализ и план фичи «голосовые заметки» — в `voiceplan.md` (движок tinyasr, офлайн-диктовка, локальная записная книжка, отправка txt через нативное меню, очистка). Реализация не начата.
+
+## Голосовые заметки 1.14.0 — этапы 1–2 (2026-12-19)
+
+По `voiceplan.md`; ветка `feat/1.14.0-voice-notes`. Версия пока 1.13.1 / 26 (бамп и PR — после проверки на устройстве).
+
+- Движок: `tools/voicejni` (Rust, cdylib `libtinyasr_jni.so`, JNI-обёртка над Rust-API tinyasr);
+  исходники tinyasr вендорены в `tools/voicejni/third_party/tinyasr` (коммит 27a9038, GPL-3.0-or-later,
+  только `src/`, `include/`, `LICENSE`; модели не входят). Сборка на x86_64 проверена: `cargo build --release`,
+  символы `Java_ru_msklad_scanner_voice_TinyAsrNative_*` экспортируются.
+- CI (`.github/workflows/android-ci.yml`): перед `assembleDebug` — rustup (target `aarch64-linux-android`),
+  `cargo-ndk`, `cargo ndk -t arm64-v8a -o ../../app/src/main/jniLibs build --release --locked` → `.so` в `jniLibs`.
+  `testDebugUnitTest` и lint идут раньше и нативного слоя не требуют.
+- `app/.../voice/`: `TinyAsrNative.kt` (external + `isAvailable`), `VoiceEngine.kt` (Mutex, IO-поток, ленивая загрузка),
+  `VoiceRecorder.kt` (AudioRecord 16 кГц моно PCM16, лимит 60 с, паузы 300 мс по краям — без ведущей паузы модель
+  может вернуть пустой текст), `VoiceModels.kt` (URL, sha256, размеры: en-ru-uk.tzf 38 257 705 Б
+  `78ab8bfd…ee69`, silero_vad.onnx 2 327 524 Б `1a153a22…88e3`, ~38,7 МБ), `VoiceModelImport.kt` (роль файла),
+  `VoiceModelStore.kt` (скачивание с прогрессом и 3 попытками, sha256, SAF-импорт `.tzf` + `.onnx`),
+  `VoiceModelManager.kt` (один `StateFlow` статуса на процесс: `MISSING/DOWNLOADING/READY/ERROR`).
+- `data/VoiceNotesStore.kt`: `filesDir/voice/notes.tsv`, строка `dd.MM.yyyy HH:mm:ss<TAB>текст`, очистка табов/переводов
+  строк, битые строки пропускаются, `append/entries/count/clear/exportText/exportTo/exportFileName`.
+- UI: кнопка микрофона справа от «ВВОД» (3:1, `OnTouchListener`), окно записи с таймером (`FLAG_NOT_TOUCHABLE`,
+  чтобы ACTION_UP дошёл до кнопки), окно проверки текста (крестик-закрыть, очистить поле, «Сохранить в заметки»),
+  диалог «Модель не загружена» (скачать/выбрать файл/отмена) и окно прогресса загрузки — `ui/VoiceController.kt`.
+  Настройки: раздел «Голосовые заметки» — статус и прогресс модели, «Загрузить модель», «Выбрать файл модели»
+  (OpenMultipleDocuments), счётчик заметок, «Отправить записную книжку» (ACTION_SEND + FileProvider
+  `*.voicefileprovider`, копия в `cacheDir/voice/share/`), «Очистить записную книжку» с подтверждением.
+- Манифест: `RECORD_AUDIO`, FileProvider (`res/xml/voice_file_paths.xml`). Строки — в `strings.xml`.
+- Тесты: `VoiceNotesStoreTest` (10), `VoiceModelImportTest` (4).
+- Локально в песочнице Android SDK не поднимали (по указанию владельца): сборка Kotlin и юнит-тесты — на CI.
+- Осталось: проверить CI (сборка `.so` под arm64 и APK), затем на устройстве — сценарий из §11 плана
+  (микрофон, разрешение, загрузка/импорт модели, диктовка, сохранение, отправка txt, отсутствие модели,
+  устройство без arm64), бамп версии 1.14.0 / 27, PR, тег, релиз.

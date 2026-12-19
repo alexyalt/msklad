@@ -65,6 +65,35 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Rust для движка распознавания речи (голосовые заметки)
+        if: steps.project.outputs.present == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Кэш сборки JNI-обёртки tinyasr
+        if: steps.project.outputs.present == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin
+            tools/voicejni/target
+          key: voicejni-${{ runner.os }}-${{ hashFiles('tools/voicejni/Cargo.toml', 'tools/voicejni/Cargo.lock') }}
+
+      - name: Установка cargo-ndk
+        if: steps.project.outputs.present == 'true'
+        run: cargo install cargo-ndk --locked
+
+      - name: Сборка нативного движка (arm64-v8a) в jniLibs
+        if: steps.project.outputs.present == 'true'
+        working-directory: tools/voicejni
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          if [ -n "$NDK" ]; then export ANDROID_NDK_HOME="$NDK"; fi
+          cargo ndk -t arm64-v8a -o ../../app/src/main/jniLibs build --release --locked
+          ls -la ../../app/src/main/jniLibs/arm64-v8a/
+
       - name: Сборка debug APK
         if: steps.project.outputs.present == 'true'
         run: |

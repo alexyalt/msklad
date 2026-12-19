@@ -303,16 +303,39 @@
     </LinearLayout>
 
     <!-- Кнопка ручного ввода — отдельной строкой под полями кода и количества. -->
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/submitButton"
+    <!-- Кнопка «ВВОД» (~3/4 ширины) и кнопка микрофона (~1/4): удержание микрофона — голосовая заметка. -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
         android:layout_marginTop="6dp"
         android:layout_marginEnd="12dp"
-        android:minWidth="0dp"
-        android:text="@string/submit_button"
-        android:textSize="14sp" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/submitButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="3"
+            android:minWidth="0dp"
+            android:text="@string/submit_button"
+            android:textSize="14sp" />
+
+        <ImageButton
+            android:id="@+id/voiceButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/voice_button"
+            android:minHeight="48dp"
+            android:padding="12dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_mic"
+            android:tint="?attr/colorControlNormal" />
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"

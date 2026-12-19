@@ -1,5 +1,7 @@
 package ru.msklad.scanner.data
 
+import ru.msklad.scanner.R
+
 /**
  * Тип документа МойСклад, с которым работает приложение.
  *
@@ -15,12 +17,34 @@ enum class DocumentType(val apiName: String, val hasTarget: Boolean) {
 /**
  * Буква операции для журнала сканирований: П — перемещение, О — оприходование, С — списание.
  * Нужна, чтобы в одной ленте различать операции разных типов.
+ *
+ * ВНИМАНИЕ: это формат файла operations.log и выгрузки, а не подпись интерфейса.
+ * Буквы НЕ редактируются в strings.xml: по ним читаются уже записанные строки.
  */
 val DocumentType.journalLetter: String
     get() = when (this) {
         DocumentType.MOVE -> "П"
         DocumentType.SUPPLY -> "О"
         DocumentType.LOSS -> "С"
+    }
+
+/**
+ * Подпись типа документа для сообщений — из `res/values/strings.xml` (единый файл подписей).
+ * Читается через [ru.msklad.scanner.AppText.get], поэтому тексты правятся в strings.xml.
+ */
+val DocumentType.titleRes: Int
+    get() = when (this) {
+        DocumentType.MOVE -> R.string.doc_move
+        DocumentType.SUPPLY -> R.string.doc_supply
+        DocumentType.LOSS -> R.string.doc_loss
+    }
+
+/** Название типа документа строчными буквами — для строк статуса («Отправляем перемещение: …»). */
+val DocumentType.lowerTitleRes: Int
+    get() = when (this) {
+        DocumentType.MOVE -> R.string.doc_move_lower
+        DocumentType.SUPPLY -> R.string.doc_supply_lower
+        DocumentType.LOSS -> R.string.doc_loss_lower
     }
 
 data class StoreRef(val href: String, val name: String)

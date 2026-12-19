@@ -9,6 +9,7 @@
         android:required="false" />
 
     <application
+        android:name=".MskladApp"
         android:allowBackup="false"
         android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_launcher"

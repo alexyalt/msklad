@@ -5,7 +5,9 @@ import com.google.gson.JsonObject
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import ru.msklad.scanner.testing.TestStrings
 import ru.msklad.scanner.testing.FakeMoySkladApi
 
 /**
@@ -64,6 +66,11 @@ class BarcodeBaseLoadTest {
                 for (b in barcodes) add(barcodeJson(b))
             },
         )
+    }
+
+    @Before
+    fun setUp() {
+        TestStrings.install()
     }
 
     @Test

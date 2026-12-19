@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import ru.msklad.scanner.api.ApiException
+import ru.msklad.scanner.AppText
+import ru.msklad.scanner.R
 import ru.msklad.scanner.data.LabelClient
 import ru.msklad.scanner.data.ProductInfo
 import ru.msklad.scanner.data.RepositoryFactory
@@ -59,12 +61,12 @@ class LabelViewModel(app: Application) : AndroidViewModel(app) {
         if (_lookup.value == LookupState.Loading) return
         val trimmed = code.trim()
         if (trimmed.isEmpty()) {
-            _lookup.value = LookupState.Failed("Введите код или штрихкод товара")
+            _lookup.value = LookupState.Failed(AppText.get(R.string.label_error_code_required))
             return
         }
         val settings = store.load()
         if (settings.login.isEmpty() || settings.password.isEmpty()) {
-            _lookup.value = LookupState.Failed("Сначала введите логин и пароль на стартовом экране")
+            _lookup.value = LookupState.Failed(AppText.get(R.string.label_error_login_required))
             return
         }
         _lookup.value = LookupState.Loading
@@ -75,9 +77,9 @@ class LabelViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
-                LookupState.Failed(e.message ?: "Неизвестная ошибка")
+                LookupState.Failed(e.message ?: AppText.get(R.string.error_unknown))
             } catch (e: Exception) {
-                LookupState.Failed("Неожиданная ошибка: ${e.message ?: e::class.java.simpleName}")
+                LookupState.Failed(AppText.get(R.string.error_unexpected, e.message ?: e::class.java.simpleName))
             }
         }
     }
@@ -85,11 +87,11 @@ class LabelViewModel(app: Application) : AndroidViewModel(app) {
     fun print(code: String, countText: String) {
         if (_print.value == PrintState.Sending) return
         val trimmed = code.trim()
-        if (trimmed.isEmpty()) return fail("Введите код или штрихкод товара")
+        if (trimmed.isEmpty()) return fail(AppText.get(R.string.label_error_code_required))
         val count = parseCount(countText)
-            ?: return fail("Количество: целое число не меньше 1")
+            ?: return fail(AppText.get(R.string.label_error_count))
         val address = store.load().printServer
-        if (address.isBlank()) return fail("Не задан адрес сервера печати в настройках")
+        if (address.isBlank()) return fail(AppText.get(R.string.label_error_no_print_server))
 
         resetJob?.cancel()
         _print.value = PrintState.Sending
@@ -102,9 +104,9 @@ class LabelViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
-                fail(e.message ?: "Неизвестная ошибка")
+                fail(e.message ?: AppText.get(R.string.error_unknown))
             } catch (e: Exception) {
-                fail("Неожиданная ошибка: ${e.message ?: e::class.java.simpleName}")
+                fail(AppText.get(R.string.error_unexpected, e.message ?: e::class.java.simpleName))
             }
         }
     }

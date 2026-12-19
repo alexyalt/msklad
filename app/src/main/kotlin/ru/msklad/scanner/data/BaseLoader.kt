@@ -1,6 +1,8 @@
 package ru.msklad.scanner.data
 
 import com.google.gson.JsonObject
+import ru.msklad.scanner.AppText
+import ru.msklad.scanner.R
 import ru.msklad.scanner.api.ApiException
 import ru.msklad.scanner.api.MoySkladApi
 import ru.msklad.scanner.api.apiCall
@@ -29,7 +31,7 @@ internal class BaseLoader(
      */
     suspend fun loadBase(move: DocInfo, onStage: (String) -> Unit = {}): BaseLoad = apiCall {
         val target = move.target
-            ?: throw ApiException("В перемещении не указан склад-получатель")
+            ?: throw ApiException(AppText.get(R.string.error_move_target_missing))
         val sourceRows = stockRows(move.store.href)
         val targetRows = stockRows(target.href)
         val items = LinkedHashMap<String, OfflineItem>(sourceRows.size + targetRows.size)
@@ -106,7 +108,7 @@ internal class BaseLoader(
                     }
                 }
                 processed += chunk.size
-                onStage("Загружаем штрихкоды: $processed из ${missing.size}")
+                onStage(AppText.get(R.string.stage_loading_barcodes, processed, missing.size))
             }
         }
         if (found.isEmpty()) return items

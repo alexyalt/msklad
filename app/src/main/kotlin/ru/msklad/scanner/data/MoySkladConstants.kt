@@ -12,7 +12,6 @@ internal const val PAGE_LIMIT = 1000
 internal const val MAX_PAGES = 50
 internal const val UOM_LIMIT = 1000
 internal const val BARCODE_BATCH = 50
-internal const val DEFAULT_UOM = "шт"
 internal const val RATE_LIMIT_RETRIES = 3
 internal const val RATE_LIMIT_PAUSE_MS = 1000L
 internal const val NETWORK_ATTEMPTS = 3

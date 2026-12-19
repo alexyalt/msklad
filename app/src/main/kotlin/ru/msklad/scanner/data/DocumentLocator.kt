@@ -1,6 +1,8 @@
 package ru.msklad.scanner.data
 
 import com.google.gson.JsonObject
+import ru.msklad.scanner.AppText
+import ru.msklad.scanner.R
 import ru.msklad.scanner.api.ApiException
 import ru.msklad.scanner.api.MoySkladApi
 import ru.msklad.scanner.api.apiCall
@@ -58,8 +60,8 @@ internal class DocumentLocator(
         val id = doc.str("id")
         if (id.isNullOrBlank()) throw ApiException(notFoundMessage(type, ""))
         val name = doc.str("name").orEmpty()
-        val store = storeRef(firstRef(doc, SOURCE_FIELDS.getValue(type)), type, "склад")
-        val target = if (type.hasTarget) storeRef(firstRef(doc, TARGET_FIELDS.getValue(type)), type, "склад-получатель") else null
+        val store = storeRef(firstRef(doc, SOURCE_FIELDS.getValue(type)), type, AppText.get(R.string.field_store))
+        val target = if (type.hasTarget) storeRef(firstRef(doc, TARGET_FIELDS.getValue(type)), type, AppText.get(R.string.field_target_store)) else null
         return DocInfo(
             type = type,
             id = id,
@@ -82,7 +84,7 @@ internal class DocumentLocator(
 
     private suspend fun storeRef(element: JsonObject?, type: DocumentType, field: String): StoreRef {
         val href = element?.href()
-            ?: throw ApiException("В документе «${title(type)}» не указан $field")
+            ?: throw ApiException(AppText.get(R.string.error_doc_field_missing, title(type), field))
         val name = element.str("name")?.takeIf { it.isNotBlank() } ?: storeName(href)
         return StoreRef(href, name)
     }
@@ -124,21 +126,19 @@ internal class DocumentLocator(
             }
             if (row != null) return row
         }
-        throw ApiException("Товар с кодом или штрихкодом «$code» не найден")
+        throw ApiException(AppText.get(R.string.error_product_not_found, code))
     }
 
-    private fun title(type: DocumentType): String = when (type) {
-        DocumentType.MOVE -> "Перемещение"
-        DocumentType.SUPPLY -> "Оприходование"
-        DocumentType.LOSS -> "Списание"
-    }
+    /** Подпись типа документа — из strings.xml (единый файл подписей). */
+    private fun title(type: DocumentType): String = AppText.get(type.titleRes)
 
-    private fun emptyMessage(type: DocumentType) = "Укажите номер или ID документа «${title(type)}»"
+    private fun emptyMessage(type: DocumentType) =
+        AppText.get(R.string.error_doc_number_required, title(type))
 
     private fun badRequestMessage(type: DocumentType) =
-        "МойСклад не принял запрос документа «${title(type)}»"
+        AppText.get(R.string.error_doc_bad_request, title(type))
 
     private fun notFoundMessage(type: DocumentType, input: String) =
-        if (input.isBlank()) "Документ «${title(type)}» не найден"
-        else "Документ «${title(type)}» «$input» не найден"
+        if (input.isBlank()) AppText.get(R.string.error_doc_not_found, title(type))
+        else AppText.get(R.string.error_doc_not_found_input, title(type), input)
 }

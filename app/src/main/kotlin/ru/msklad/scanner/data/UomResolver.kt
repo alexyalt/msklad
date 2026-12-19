@@ -1,6 +1,8 @@
 package ru.msklad.scanner.data
 
 import com.google.gson.JsonObject
+import ru.msklad.scanner.AppText
+import ru.msklad.scanner.R
 import ru.msklad.scanner.api.MoySkladApi
 import ru.msklad.scanner.api.href
 import ru.msklad.scanner.api.rows
@@ -19,7 +21,7 @@ internal class UomResolver(private val api: MoySkladApi) {
         val fromDictionary = element?.href()?.let { href ->
             uomDictionary()[href.substringAfterLast('/')]
         }.orEmpty()
-        return fromDictionary.ifBlank { DEFAULT_UOM }
+        return fromDictionary.ifBlank { AppText.get(R.string.default_uom) }
     }
 
     private suspend fun uomDictionary(): Map<String, String> {

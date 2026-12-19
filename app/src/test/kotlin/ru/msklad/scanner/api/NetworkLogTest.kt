@@ -4,10 +4,17 @@ import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import ru.msklad.scanner.testing.TestStrings
 
 /** Строки живой ленты обмена с сервером: короткие, без секретов и лишнего шума. */
 class NetworkLogTest {
+
+    @Before
+    fun setUp() {
+        TestStrings.install()
+    }
 
     @Test
     fun `путь сокращается до ресурса и коротких идентификаторов`() {

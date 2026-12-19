@@ -1,6 +1,8 @@
 package ru.msklad.scanner.data
 
 import kotlinx.coroutines.CancellationException
+import ru.msklad.scanner.AppText
+import ru.msklad.scanner.R
 import kotlinx.coroutines.delay
 import ru.msklad.scanner.api.abortsBatch
 
@@ -108,7 +110,7 @@ class SyncEngine(private val repository: DocumentRepository) {
                         batches++
                         for (href in report.duplicates) {
                             for (entry in byHref[href].orEmpty()) {
-                                failed[entry.seq] = FailedLine(entry, DUPLICATE_MESSAGE)
+                                failed[entry.seq] = FailedLine(entry, duplicateMessage())
                             }
                         }
                         // Отказ сервера по товару: строка остаётся открытой со своей причиной,
@@ -146,7 +148,7 @@ class SyncEngine(private val repository: DocumentRepository) {
                             failed.remove(entry.seq)
                         }
                     } else {
-                        val reason = "Сервер не подтвердил количество по товару ${hrefEntries.first().name}"
+                        val reason = AppText.get(R.string.sync_not_confirmed, hrefEntries.first().name)
                         for (entry in hrefEntries) {
                             failed.putIfAbsent(entry.seq, FailedLine(entry, reason))
                         }
@@ -185,7 +187,7 @@ class SyncEngine(private val repository: DocumentRepository) {
                 skipped[type] = typeEntries.size
                 continue
             }
-            onStage("Проверяем доставку: ${title(type)}")
+            onStage(AppText.get(R.string.stage_check_delivery, title(type)))
             try {
                 val actual = repository.deliveredQuantities(type, doc.id)
                 for (entry in typeEntries) {
@@ -199,7 +201,7 @@ class SyncEngine(private val repository: DocumentRepository) {
                     if (BatchPlanner.reached(onServer, total)) {
                         confirmed.add(entry)
                     } else {
-                        failed.add(FailedLine(entry, "В документе нет нужного количества"))
+                        failed.add(FailedLine(entry, AppText.get(R.string.sync_no_quantity)))
                     }
                 }
             } catch (e: CancellationException) {
@@ -217,13 +219,11 @@ class SyncEngine(private val repository: DocumentRepository) {
         entries.filter { it.state == LineState.SENT }.sumOf { it.quantity }
 
     private fun stageText(type: DocumentType, products: Int): String =
-        "Отправляем ${title(type)}: $products поз."
+        AppText.get(R.string.stage_send_document, title(type), products)
 
-    private fun title(type: DocumentType): String = when (type) {
-        DocumentType.MOVE -> "перемещение"
-        DocumentType.SUPPLY -> "оприходование"
-        DocumentType.LOSS -> "списание"
-    }
+    private fun title(type: DocumentType): String = AppText.get(type.lowerTitleRes)
+
+    private fun duplicateMessage(): String = AppText.get(R.string.sync_duplicate)
 
     private fun reasonOf(e: Exception): String =
         (e as? ru.msklad.scanner.api.ApiException)?.message
@@ -232,7 +232,6 @@ class SyncEngine(private val repository: DocumentRepository) {
 
     private companion object {
         const val PAUSE_BETWEEN_BATCHES_MS = 120L
-        const val DUPLICATE_MESSAGE = "В документе несколько строк товара, целевое количество меньше остальных — сведите строки вручную"
         val SYNC_ORDER = listOf(DocumentType.SUPPLY, DocumentType.LOSS, DocumentType.MOVE)
     }
 }

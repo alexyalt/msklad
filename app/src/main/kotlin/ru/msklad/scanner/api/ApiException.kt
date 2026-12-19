@@ -2,6 +2,8 @@ package ru.msklad.scanner.api
 
 import com.google.gson.JsonParser
 import retrofit2.HttpException
+import ru.msklad.scanner.AppText
+import ru.msklad.scanner.R
 import java.io.IOException
 
 class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -33,7 +35,7 @@ suspend fun <T> apiCall(block: suspend () -> T): T {
     } catch (e: HttpException) {
         throw ApiException(httpMessage(e), e)
     } catch (e: IOException) {
-        throw ApiException("Нет связи с сервером МойСклад. Проверьте интернет.", e)
+        throw ApiException(AppText.get(R.string.error_no_connection), e)
     }
 }
 
@@ -45,10 +47,10 @@ private fun httpMessage(e: HttpException): String {
             ?.get("error")?.asString
     }.getOrNull()
     val base = when (e.code()) {
-        401, 403 -> "Неверный логин или пароль, либо нет прав доступа"
-        404 -> "Объект не найден"
-        429 -> "Слишком много запросов, повторите чуть позже"
-        else -> "Ошибка API (${e.code()})"
+        401, 403 -> AppText.get(R.string.error_http_auth)
+        404 -> AppText.get(R.string.error_http_not_found)
+        429 -> AppText.get(R.string.error_http_too_many)
+        else -> AppText.get(R.string.error_http_code, e.code())
     }
-    return if (detail.isNullOrBlank()) base else "$base: $detail"
+    return if (detail.isNullOrBlank()) base else AppText.get(R.string.error_with_detail, base, detail)
 }

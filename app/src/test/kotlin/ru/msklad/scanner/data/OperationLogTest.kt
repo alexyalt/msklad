@@ -5,7 +5,9 @@ import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import ru.msklad.scanner.testing.TestStrings
 
 /** Журнал операций: компактный формат, глубина 3 суток и читаемая выгрузка. */
 class OperationLogTest {
@@ -23,6 +25,11 @@ class OperationLogTest {
         from: String = "Склад А",
         to: String = "Склад Б",
     ) = OperationRecord(at, type, from, to, code, quantity, event)
+
+    @Before
+    fun setUp() {
+        TestStrings.install()
+    }
 
     @Test
     fun `строка кодируется и читается обратно со всеми полями`() {

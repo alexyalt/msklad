@@ -9,6 +9,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import ru.msklad.scanner.api.ApiException
+import ru.msklad.scanner.AppText
+import ru.msklad.scanner.R
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -35,7 +37,7 @@ class LabelClient(
 ) {
     suspend fun print(address: String, code: String, count: Int): PrintResult = withContext(Dispatchers.IO) {
         val baseUrl = PrintServerAddress.parse(address)
-            ?: throw ApiException("Неверный адрес сервера печати")
+            ?: throw ApiException(AppText.get(R.string.error_print_bad_address))
         val body = JsonObject().apply {
             addProperty("code", code)
             addProperty("count", count)
@@ -47,10 +49,10 @@ class LabelClient(
                 val json = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull()
                 if (!response.isSuccessful) {
                     val detail = json?.get("error")?.takeIf { it.isJsonPrimitive }?.asString
-                    throw ApiException(detail ?: "Сервер печати вернул ошибку (HTTP ${response.code})")
+                    throw ApiException(detail ?: AppText.get(R.string.error_print_http, response.code))
                 }
                 if (json?.get("ok")?.asBoolean != true) {
-                    throw ApiException("Неожиданный ответ сервера печати")
+                    throw ApiException(AppText.get(R.string.error_print_unexpected))
                 }
                 PrintResult(
                     name = json.get("name")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty(),
@@ -58,7 +60,7 @@ class LabelClient(
                 )
             }
         } catch (e: IOException) {
-            throw ApiException("Сервер печати недоступен. Проверьте VPN (Tailscale/ZeroTier), адрес и что сервер запущен.", e)
+            throw ApiException(AppText.get(R.string.error_print_unreachable), e)
         }
     }
 

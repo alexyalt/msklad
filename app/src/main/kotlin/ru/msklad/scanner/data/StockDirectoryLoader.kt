@@ -1,6 +1,8 @@
 package ru.msklad.scanner.data
 
 import java.io.IOException
+import ru.msklad.scanner.AppText
+import ru.msklad.scanner.R
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import ru.msklad.scanner.api.MoySkladApi
@@ -82,7 +84,7 @@ internal class StockDirectoryLoader(
                 }
                 offset += rows.size
                 pages++
-                onStage("Остатки по складам: ${quantities.size} позиций")
+                onStage(AppText.get(R.string.stage_stock_quantities, quantities.size))
                 if (rows.size < PAGE_LIMIT) break
                 if (pages >= MAX_PAGES) break
             }
@@ -109,7 +111,7 @@ internal class StockDirectoryLoader(
             }
             offset += rows.size
             pages++
-            onStage("Номенклатура: ${items.size} позиций")
+            onStage(AppText.get(R.string.stage_stock_items, items.size))
             if (rows.size < PAGE_LIMIT) break
             if (pages >= MAX_PAGES) break
         }

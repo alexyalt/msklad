@@ -34,7 +34,6 @@
     <string name="sync_section_title">Синхронизация с сервером</string>
     <string name="send_button">Отправить (%1$d)</string>
     <string name="send_button_empty">Отправить</string>
-    <string name="check_button">Проверить</string>
     <string name="fill_loss_button">Загр. расх.</string>
     <string name="fill_loss_confirm">Добавить в документ списания все оставшиеся остатки исходного склада (%1$d поз.)? Уже добавленные строки журнала сохранятся.</string>
     <string name="fill_loss_empty">На исходном складе нет остатков для списания</string>
@@ -208,6 +207,17 @@
     <string name="stock_panel_need_code">Сначала введите код или выберите позицию</string>
     <string name="stock_panel_not_found">Позиция «%1$s» не найдена в справочнике остатков</string>
     <string name="stock_directory_empty">Справочник остатков не загружен. Загрузите его в настройках.</string>
+
+    <!-- Ячейки хранения и карточка позиции по долгому нажатию (1.15.0). -->
+    <string name="item_details_title">Позиция</string>
+    <string name="item_details_code">Код: %1$s</string>
+    <string name="item_details_article">Артикул: %1$s</string>
+    <string name="item_details_barcodes">Штрихкоды: %1$s</string>
+    <string name="item_details_stores">Остатки по складам:</string>
+    <string name="item_details_no_stores">Остатков на складах нет.</string>
+    <string name="item_details_cell">ячейка %1$s</string>
+    <string name="item_details_hint">Нажмите, чтобы закрыть</string>
+    <string name="item_long_press_hint">Долгое нажатие — полное название и все склады</string>
 
     <!-- ================================================================ -->
     <!-- Подписи из кода (data/api/ui-модели). Читаются через AppText.get  -->

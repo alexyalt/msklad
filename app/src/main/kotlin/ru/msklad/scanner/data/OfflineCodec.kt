@@ -200,7 +200,14 @@ private fun OfflineSnapshot.sanitized(): OfflineSnapshot {
             metaType = item.metaType.orElse("").takeIf { it.isNotBlank() } ?: "product",
             sourceQty = item.sourceQty.orElse(0.0),
             targetQty = item.targetQty.orElse(0.0),
+            sourceCells = item.sourceCells.quantitiesOrEmpty(),
+            targetCells = item.targetCells.quantitiesOrEmpty(),
         )
+    }
+    val safeSlots = slots.objects<SlotRef>().mapNotNull { slot ->
+        val id = slot.id.orElse("")
+        if (id.isBlank()) return@mapNotNull null
+        SlotRef(id = id, storeHref = slot.storeHref.orElse(""), name = slot.name.orElse(""))
     }
     val safeEntries = entries.objects<JournalEntry>().mapNotNull { entry ->
         val type = entry.docType.orElse(DocumentType.MOVE)
@@ -230,6 +237,7 @@ private fun OfflineSnapshot.sanitized(): OfflineSnapshot {
         items = safeItems,
         entries = safeEntries.sortedBy { it.seq },
         nextSeq = maxOf(nextSeq.orElse(1L), maxSeq + 1),
+        slots = safeSlots,
     )
 }
 
@@ -257,13 +265,32 @@ private fun StockDirectory.sanitizedDirectory(): StockDirectory {
             uom = item.uom.orElse(""),
             metaType = item.metaType.orElse("").takeIf { it.isNotBlank() } ?: "product",
             stores = quantities,
+            cells = item.cells.quantitiesOrEmpty(),
         )
+    }
+    val safeSlots = slots.objects<SlotRef>().mapNotNull { slot ->
+        val id = slot.id.orElse("")
+        if (id.isBlank()) return@mapNotNull null
+        SlotRef(id = id, storeHref = slot.storeHref.orElse(""), name = slot.name.orElse(""))
     }
     return copy(
         schema = StockDirectory.SCHEMA,
         stores = safeStores,
         items = safeItems,
+        slots = safeSlots,
     )
+}
+
+/** Карта «id → количество» с диска: не карта — пусто; нечисловые и неположительные значения пропускаем. */
+private fun Any?.quantitiesOrEmpty(): Map<String, Double> {
+    val map = mapOrNull() ?: return emptyMap()
+    val result = LinkedHashMap<String, Double>()
+    map.forEach { (key, value) ->
+        val id = key as? String
+        val quantity = value as? Double
+        if (!id.isNullOrBlank() && quantity != null && quantity > 0.0) result[id] = quantity
+    }
+    return result
 }
 
 private fun JsonObject.array(name: String): List<JsonElement> {

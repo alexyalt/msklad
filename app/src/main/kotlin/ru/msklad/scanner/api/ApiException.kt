@@ -27,6 +27,17 @@ val Throwable.abortsBatch: Boolean
 val Throwable.isRateLimited: Boolean
     get() = ((this as? ApiException)?.cause ?: this).let { it is HttpException && it.code() == 429 }
 
+/**
+ * Необязательные данные (ячейки хранения, остатки по ячейкам): если сервер их не отдал
+ * (400/403/404/412 — нет прав на склад, отчёт недоступен), просто пропускаем их, а не валим
+ * загрузку базы или справочника. Остальные ошибки (сеть, 429, 5xx) уходят наверх как раньше.
+ */
+internal suspend fun <T> optionalCall(block: suspend () -> T): T? = try {
+    block()
+} catch (e: HttpException) {
+    if (e.code() in OPTIONAL_HTTP_CODES) null else throw e
+}
+
 suspend fun <T> apiCall(block: suspend () -> T): T {
     try {
         return block()

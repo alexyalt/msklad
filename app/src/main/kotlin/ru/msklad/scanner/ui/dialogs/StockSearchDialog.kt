@@ -35,10 +35,14 @@ object StockSearchDialog {
         dialogBinding.stockSearchList.layoutParams =
             dialogBinding.stockSearchList.layoutParams.apply { height = minOf(height, maxHeight) }
 
-        val adapter = StockSearchAdapter(directory) { item ->
-            dialog.dismiss()
-            onPick(item)
-        }
+        val adapter = StockSearchAdapter(
+            directory = directory,
+            onClick = { item ->
+                dialog.dismiss()
+                onPick(item)
+            },
+            onLongClick = { item -> ItemDetailsDialog.showStock(activity, directory, item) },
+        )
         dialogBinding.stockSearchList.layoutManager = LinearLayoutManager(activity)
         dialogBinding.stockSearchList.adapter = adapter
         adapter.submit(directory.search(""))

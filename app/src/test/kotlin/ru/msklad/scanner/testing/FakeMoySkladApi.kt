@@ -263,6 +263,45 @@ class FakeMoySkladApi : MoySkladApi {
         return page(assortmentRows, offset, limit)
     }
 
+    // ------------------------------------------------------------ ячейки хранения (1.15.0)
+
+    /** Ячейки по складу: uuid склада → строки `entity/store/{id}/slots` (`id`, `name`). */
+    private val slotRows = mutableMapOf<String, MutableList<JsonObject>>()
+
+    /** Остатки по ячейкам: строки `report/stock/byslot/current` (`assortmentId`, `storeId`, `slotId`, `stock`). */
+    private val bySlotRows = mutableListOf<JsonObject>()
+
+    /** Фильтры всех вызовов `stockBySlot()` — для проверки, что склады спрашиваются пачками. */
+    val bySlotFilters = mutableListOf<String>()
+
+    fun withSlot(storeHref: String, id: String, name: String): FakeMoySkladApi = apply {
+        val storeId = storeHref.substringBefore('?').substringAfterLast('/')
+        slotRows.getOrPut(storeId) { mutableListOf() } += JsonObject().apply {
+            addProperty("id", id)
+            addProperty("name", name)
+        }
+    }
+
+    fun withSlotStock(assortmentId: String, storeId: String, slotId: String, stock: Double): FakeMoySkladApi = apply {
+        bySlotRows += JsonObject().apply {
+            addProperty("assortmentId", assortmentId)
+            addProperty("storeId", storeId)
+            addProperty("slotId", slotId)
+            addProperty("stock", stock)
+        }
+    }
+
+    override suspend fun slots(id: String, offset: Int, limit: Int): JsonObject =
+        page(slotRows[id].orEmpty(), offset, limit)
+
+    override suspend fun stockBySlot(filter: String): JsonArray {
+        bySlotFilters += filter
+        val ids = filter.removePrefix("storeId=").split(',').map { it.trim() }.filter { it.isNotBlank() }
+        return JsonArray().apply {
+            bySlotRows.filter { it.str("storeId") in ids }.forEach { add(it.deepCopy()) }
+        }
+    }
+
     // ------------------------------------------------------------ служебное
 
     private fun record(body: JsonObject, target: String) {

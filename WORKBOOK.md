@@ -856,3 +856,23 @@ sha256 `631ff4d534b98814f6a3e8294d6e06e0380fa5a2a09d67929383cd7f4e34a719` (со�
 - Что в сборке: остатки базы на дату перемещения (`moment` в фильтре `report/stock/all` для исходного и целевого склада,
   строка «Остатки на дату перемещения» в итоге загрузки) и экран настроек со сворачиваемыми разделами и сводками.
 - Осталось: проверка на устройстве, затем merge PR #14, тег `v1.15.0`, релиз «Версия 1.15.0» с `msklad-1.15.0-debug.apk`.
+
+## 1.15.0 — ячейки хранения в поиске, долгое нажатие, без кнопки «Проверить» (2026-12-24)
+
+Ветка `feat/1.15.0-stock-date-settings` (PR #14). До этого в рабочей копии уже лежали заготовки (без коммита):
+`SlotLoader` (`entity/store/{id}/slots`, `report/stock/byslot/current`), поля `cells`/`sourceCells`/`targetCells`
+и `slots` в моделях, `StockText`, `ItemDetailsDialog`, `optionalCall` (ошибки 400/403/404/412 не валят загрузку),
+сериализация ячеек в `OfflineCodec`; схема базы и справочника осталась 3 (поля необязательные, старые файлы читаются).
+
+Доделано в этой сессии:
+- `StockSearchAdapter`: строка склада через `StockText.storeLine` — склад, остаток и ячейки в скобках;
+  долгое нажатие → `ItemDetailsDialog.showStock` (полное наименование, код, артикул, штрихкоды, все склады с ячейками).
+- `StoreItemAdapter`: ячейки под строкой позиции (`ячейка A-1 — 3 шт`), подпись через `StockText.meta`
+  (код · артикул · штрихкод), долгое нажатие → `ItemDetailsDialog.showStoreItem`.
+- `StoreItemsDialog.show` и `StockSearchDialog` передают колбэк долгого нажатия; `MainActivity` передаёт `snapshot`.
+- Убрана кнопка «Проверить» (`checkButton`) из `activity_main.xml`, `MainActivity`, `MainScreenRenderer`, строка
+  `check_button`; `MainViewModel.checkDelivery` и `SyncFlow.checkDelivery` оставлены (используются при перезагрузке базы).
+- Тесты: `SlotStockTest` (6 тестов: база перемещения, справочник, пустые ячейки без отчёта, строки и карточка, диск);
+  в `FakeMoySkladApi` добавлены `slots`, `stockBySlot`, `withSlot`, `withSlotStock`, `bySlotFilters`.
+- API проверен на тестовом аккаунте: у складов «Приёмка 1.13.0 — Склад А» (A-1, A-2, A-3) и «Склад Б» (B-1, B-2)
+  есть ячейки; `report/stock/byslot/current?filter=storeId=<uuid>` отдаёт строки, `?storeId=...` — 412.

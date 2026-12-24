@@ -72,6 +72,7 @@ class SyncFlow(
             sourceName = base.sourceName,
             targetName = base.targetName,
             items = base.items,
+            slots = base.slots,
             savedAt = System.currentTimeMillis(),
         )
         host.save(updated)

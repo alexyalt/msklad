@@ -18,6 +18,10 @@ data class OfflineItem(
     val metaType: String = "product",
     val sourceQty: Double = 0.0,
     val targetQty: Double = 0.0,
+    /** Остаток по ячейкам склада-источника: id ячейки → количество (только положительные). */
+    val sourceCells: Map<String, Double> = emptyMap(),
+    /** Остаток по ячейкам склада-получателя: id ячейки → количество (только положительные). */
+    val targetCells: Map<String, Double> = emptyMap(),
 ) {
     /** Все известные штрихкоды товара, включая единственный из старых снапшотов. */
     val allBarcodes: List<String>
@@ -99,8 +103,33 @@ data class OfflineSnapshot(
     val items: List<OfflineItem> = emptyList(),
     val entries: List<JournalEntry> = emptyList(),
     val nextSeq: Long = 1L,
+    /** Ячейки складов-источника и получателя: id, склад, имя. Пусто — ячеек нет. */
+    val slots: List<SlotRef> = emptyList(),
 ) {
     val hasBase: Boolean get() = items.isNotEmpty()
+
+    /** Имя ячейки по её id; пусто, если ячейки в снимке нет. */
+    fun slotName(id: String): String = slotsById[id]?.name.orEmpty()
+
+    /**
+     * Ячейки позиции на складе-источнике ([onTarget] = false) или получателе (true): имя ячейки и
+     * остаток, сначала большие. Пусто — позиция лежит вне ячеек или ячеек у склада нет.
+     */
+    fun cellsFor(item: OfflineItem, onTarget: Boolean): List<CellStock> {
+        val cells = if (onTarget) item.targetCells else item.sourceCells
+        if (cells.isEmpty()) return emptyList()
+        return cells.mapNotNull { (slotId, quantity) ->
+            val slot = slotsById[slotId] ?: return@mapNotNull null
+            CellStock(name = slot.name.ifBlank { "—" }, quantity = quantity)
+        }.sortedByDescending { it.quantity }
+    }
+
+    @Transient
+    private var cachedSlotsById: Map<String, SlotRef>? = null
+
+    private val slotsById: Map<String, SlotRef>
+        get() = cachedSlotsById ?: slots.filter { it.id.isNotBlank() }.associateBy { it.id }
+            .also { cachedSlotsById = it }
 
     /** Открытые (не подтверждённые) строки журнала. */
     val openEntries: List<JournalEntry> get() = entries.filter { it.isOpen }

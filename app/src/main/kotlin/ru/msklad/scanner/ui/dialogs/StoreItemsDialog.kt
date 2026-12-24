@@ -8,6 +8,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import ru.msklad.scanner.R
 import ru.msklad.scanner.data.OfflineItem
+import ru.msklad.scanner.data.OfflineSnapshot
 import ru.msklad.scanner.data.StorePicker
 import ru.msklad.scanner.databinding.DialogStoreItemsBinding
 import ru.msklad.scanner.ui.adapters.StoreItemAdapter
@@ -25,6 +26,7 @@ object StoreItemsDialog {
         storeName: String,
         items: List<OfflineItem>,
         onTarget: Boolean,
+        snapshot: OfflineSnapshot,
         onPick: (OfflineItem, Boolean) -> Unit,
     ) {
         val dialogBinding = DialogStoreItemsBinding.inflate(activity.layoutInflater)
@@ -50,10 +52,15 @@ object StoreItemsDialog {
         dialogBinding.storeItemList.layoutParams =
             dialogBinding.storeItemList.layoutParams.apply { height = minOf(height, maxHeight) }
 
-        val adapter = StoreItemAdapter(onTarget) { item ->
-            dialog.dismiss()
-            onPick(item, onTarget)
-        }
+        val adapter = StoreItemAdapter(
+            onTarget = onTarget,
+            snapshot = snapshot,
+            onClick = { item ->
+                dialog.dismiss()
+                onPick(item, onTarget)
+            },
+            onLongClick = { item -> ItemDetailsDialog.showStoreItem(activity, snapshot, item, onTarget) },
+        )
         dialogBinding.storeItemList.layoutManager = LinearLayoutManager(activity)
         dialogBinding.storeItemList.adapter = adapter
         adapter.submit(items)

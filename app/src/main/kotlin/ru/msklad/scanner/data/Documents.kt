@@ -53,6 +53,13 @@ val DocumentType.lowerTitleRes: Int
 
 data class StoreRef(val href: String, val name: String)
 
+/** Ячейка склада (адресное хранение): id, склад-владелец и имя, которое видит кладовщик. */
+data class SlotRef(
+    val id: String = "",
+    val storeHref: String = "",
+    val name: String = "",
+)
+
 /**
  * Резолвнутый документ. Для перемещения [store] — исходный склад, [target] — целевой.
  * Для оприходования и списания [store] — склад документа, [target] = null.

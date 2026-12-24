@@ -11,8 +11,8 @@ android {
         applicationId = "ru.msklad.scanner"
         minSdk = 24
         targetSdk = 34
-        versionCode = 28
-        versionName = "1.15.0"
+        versionCode = 29
+        versionName = "1.16.0"
     }
 
     buildFeatures {

@@ -197,4 +197,60 @@ class StorePickerTest {
         // Две в строке, три свободны — итого предел пять.
         assertEquals(5.0, StockGuard.limit(partial, "p1", 2.0), 1e-9)
     }
+
+    // ------------------------------------------------------------- фильтр по ячейке (1.16.0)
+
+    private fun cellItem(href: String, name: String, cells: Map<String, Double>) = OfflineItem(
+        href = href,
+        name = name,
+        uom = "шт",
+        sourceQty = cells.values.sum(),
+        sourceCells = cells,
+    )
+
+    private val slots = listOf(
+        SlotRef("slot-1", "store-a", "Я-1"),
+        SlotRef("slot-2", "store-a", "Я-2"),
+        SlotRef("slot-3", "store-a", "Я-3"),
+    )
+
+    @Test
+    fun `ячейки склада собираются по позициям с остатком и сортируются по имени`() {
+        val snapshot = OfflineSnapshot(
+            items = listOf(
+                cellItem("p1", "Товар 1", mapOf("slot-2" to 5.0, "slot-1" to 3.0)),
+                cellItem("p2", "Товар 2", mapOf("slot-3" to 0.0, "slot-1" to 2.0)),
+            ),
+            slots = slots,
+        )
+        assertEquals(listOf("Я-1", "Я-2"), StorePicker.cells(snapshot, onTarget = false).map { it.name })
+        assertTrue(StorePicker.cells(snapshot, onTarget = true).isEmpty())
+    }
+
+    @Test
+    fun `фильтр по ячейке оставляет только позиции с остатком в ней`() {
+        val snapshot = OfflineSnapshot(
+            items = listOf(
+                cellItem("p1", "Товар 1", mapOf("slot-2" to 5.0, "slot-1" to 3.0)),
+                cellItem("p2", "Товар 2", mapOf("slot-1" to 2.0)),
+            ),
+            slots = slots,
+        )
+        val byCell = StorePicker.filterByCell(StorePicker.items(snapshot, onTarget = false), onTarget = false, slotId = "slot-2")
+        assertEquals(listOf("Товар 1"), byCell.map { it.name })
+        // Пустая ячейка фильтра — список как есть; пустой выбор ячейки — тоже.
+        assertEquals(2, StorePicker.filterByCell(StorePicker.items(snapshot, onTarget = false), false, "").size)
+        assertTrue(StorePicker.filterByCell(StorePicker.items(snapshot, onTarget = false), false, "slot-3").isEmpty())
+    }
+
+    @Test
+    fun `фильтр по ячейке и поиск по тексту складываются`() {
+        val items = listOf(
+            cellItem("p1", "Карандаш синий", mapOf("slot-1" to 3.0)),
+            cellItem("p2", "Ручка шариковая", mapOf("slot-1" to 2.0)),
+            cellItem("p3", "Тетрадь", mapOf("slot-2" to 1.0)),
+        )
+        val byCell = StorePicker.filterByCell(items, onTarget = false, slotId = "slot-1")
+        assertEquals(listOf("Карандаш синий"), StorePicker.filter(byCell, "каранд").map { it.name })
+    }
 }

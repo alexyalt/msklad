@@ -66,6 +66,11 @@
     <string name="store_search_hint">Поиск: код или часть названия</string>
     <string name="store_empty">На этом складе нет позиций с остатком</string>
     <string name="store_nothing_found">Ничего не найдено</string>
+    <!-- Фильтр по ячейке в окне «позиции склада» (1.16.0). -->
+    <string name="store_filter_cells">Фильтр по ячейке</string>
+    <string name="store_cells_all">Все ячейки</string>
+    <string name="store_cell_filter_active">Ячейка: %1$s</string>
+    <string name="store_cells_nothing">В этой ячейке ничего нет</string>
     <string name="removed_title">Удалено из журнала: %1$s</string>
     <string name="removed_detail">%1$s вернулось в локальный остаток</string>
     <string name="journal_cleared">Журнал очищен</string>

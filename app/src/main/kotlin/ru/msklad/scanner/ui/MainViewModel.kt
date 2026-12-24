@@ -114,7 +114,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app), JournalHost, Netw
     /** Настройки могли поменяться на другом экране — перечитываем при возврате. */
     fun reload() = screenSettings.reload()
 
-    fun setDocType(type: DocumentType) = screenSettings.setDocType(type)
+    /** Смена документа сбрасывает ячейку, выбранную в фильтре склада: она от прошлого документа. */
+    fun setDocType(type: DocumentType) {
+        _preferredSlotId = ""
+        screenSettings.setDocType(type)
+    }
 
     fun setStockSearchEnabled(enabled: Boolean) = screenSettings.setStockSearchEnabled(enabled)
 
@@ -243,6 +247,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app), JournalHost, Netw
     override val currentDocs: Map<DocumentType, DocInfo> get() = _docs.value
     override val currentLastSyncAt: Long get() = _lastSyncAt.value
     override val currentDocType: DocumentType get() = _docType.value
+    override val preferredSlotId: String get() = _preferredSlotId
+    override fun clearPreferredSlot() { _preferredSlotId = "" }
+
+    /** Ячейка из фильтра списка склада, из которой выбрана позиция: пойдёт в документ списания/оприходования. */
+    private var _preferredSlotId: String = ""
+
+    /**
+     * Запоминает ячейку, по которой отфильтрован список склада, когда из него выбрана позиция.
+     * Для склада-получателя ячейка к списанию/оприходованию не относится — сбрасываем.
+     */
+    fun rememberPickCell(slotId: String, onTarget: Boolean) {
+        _preferredSlotId = if (onTarget || _docType.value == DocumentType.MOVE) "" else slotId
+    }
+
     override val isBusy: Boolean get() = _busy.value
     override fun setBusy(busy: Boolean) { _busy.value = busy }
     override fun clearInput() { _clearInput.trySend(Unit) }

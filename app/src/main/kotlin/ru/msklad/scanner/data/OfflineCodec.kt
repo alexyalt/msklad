@@ -227,6 +227,8 @@ private fun OfflineSnapshot.sanitized(): OfflineSnapshot {
             // База появилась в 1.8.1. Пропустить её здесь — значит потерять точку отсчёта
             // при каждом чтении с диска и пересчитать количество заново на следующей отправке.
             baseline = entry.baseline.numberOrNull(),
+            // Ячейка хранения у строки списания/оприходования (1.16.0). Старые строки без неё читаются как раньше.
+            slotHref = entry.slotHref.orElse(""),
         )
     }.filter { it.seq > 0L }
     val maxSeq = safeEntries.maxOfOrNull { it.seq } ?: 0L

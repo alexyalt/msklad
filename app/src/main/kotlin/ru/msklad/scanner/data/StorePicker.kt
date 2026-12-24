@@ -42,6 +42,34 @@ object StorePicker {
             normalizeCode(item.code).contains(key) ||
             normalizeCode(item.article).contains(key) ||
             item.allBarcodes.any { normalizeCode(it).contains(key) }
+
+    /**
+     * Ячейки склада ([onTarget] — склад-получатель, иначе исходный), в которых лежит хотя бы один товар:
+     * по имени. Пусто — у склада ячеек нет или остатки по ним не загружены. По ним строится фильтр списка склада.
+     */
+    fun cells(snapshot: OfflineSnapshot, onTarget: Boolean): List<SlotRef> {
+        val ids = LinkedHashSet<String>()
+        for (item in snapshot.liveItems()) {
+            val cells = if (onTarget) item.targetCells else item.sourceCells
+            for ((slotId, quantity) in cells) {
+                if (quantity > StockGuard.EPSILON) ids += slotId
+            }
+        }
+        return ids.mapNotNull { snapshot.slot(it) }
+            .sortedWith(compareBy({ it.name.lowercase() }, { it.id }))
+    }
+
+    /**
+     * Фильтр списка склада по ячейке: остаются позиции, у которых в этой ячейке есть остаток.
+     * [slotId] пусто — фильтра нет, список как есть.
+     */
+    fun filterByCell(items: List<OfflineItem>, onTarget: Boolean, slotId: String): List<OfflineItem> {
+        if (slotId.isBlank()) return items
+        return items.filter { item ->
+            val cells = if (onTarget) item.targetCells else item.sourceCells
+            (cells[slotId] ?: 0.0) > StockGuard.EPSILON
+        }
+    }
 }
 
 /**

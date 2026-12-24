@@ -58,7 +58,17 @@ data class SlotRef(
     val id: String = "",
     val storeHref: String = "",
     val name: String = "",
-)
+) {
+    /** Полная ссылка на ячейку в API: `…/entity/store/{склад}/slots/{ячейка}`; пусто, если склад или id не заданы. */
+    val href: String
+        get() = if (storeHref.isBlank() || id.isBlank()) "" else "${storeHref.substringBefore('?')}/slots/$id"
+}
+
+/** id склада из ссылки на ячейку `…/entity/store/{склад}/slots/{ячейка}`; пусто — ссылка не на ячейку. */
+internal fun slotStoreIdOf(slotHref: String): String {
+    if (slotHref.isBlank() || "/slots/" !in slotHref) return ""
+    return uuidOf(slotHref.substringBefore('?').substringBefore("/slots/")).orEmpty()
+}
 
 /**
  * Резолвнутый документ. Для перемещения [store] — исходный склад, [target] — целевой.

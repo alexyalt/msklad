@@ -29,6 +29,18 @@
             android:textSize="20sp"
             android:textStyle="bold" />
 
+        <!-- Фильтр по ячейке (1.16.0): видна, только если у склада есть ячейки с остатком. -->
+        <ImageButton
+            android:id="@+id/storeFilterButton"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/store_filter_cells"
+            android:padding="8dp"
+            android:src="@drawable/ic_filter"
+            android:tint="?attr/colorControlNormal"
+            android:visibility="gone" />
+
         <ImageButton
             android:id="@+id/storeDialogClose"
             android:layout_width="40dp"
@@ -55,6 +67,17 @@
             android:inputType="text"
             android:maxLines="1" />
     </com.google.android.material.textfield.TextInputLayout>
+
+    <!-- Выбранная ячейка фильтра: «Ячейка: Я-1». Пусто и скрыто — фильтра нет. -->
+    <TextView
+        android:id="@+id/storeFilterText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="4dp"
+        android:paddingTop="4dp"
+        android:textColor="@color/confirm_green"
+        android:textSize="12sp"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/storeEmptyHint"

@@ -12,7 +12,12 @@ import ru.msklad.scanner.data.StorePicker
 import ru.msklad.scanner.data.withUom
 import ru.msklad.scanner.databinding.ItemStoreRowBinding
 
-/** Список позиций склада в окне выбора: название, код и остаток на этом складе. */
+/**
+ * Список позиций склада в окне выбора: название, код и остаток на этом складе.
+ *
+ * 1.16.0 — фильтр по ячейке: если выбран фильтр ([submit] с непустым cellId), в строке
+ * показывается остаток выбранной ячейки, а не всего склада.
+ */
 class StoreItemAdapter(
     private val onTarget: Boolean,
     private val snapshot: OfflineSnapshot,
@@ -21,9 +26,11 @@ class StoreItemAdapter(
 ) : RecyclerView.Adapter<StoreItemAdapter.Holder>() {
 
     private var rows: List<OfflineItem> = emptyList()
+    private var cellId: String = ""
 
-    fun submit(list: List<OfflineItem>) {
+    fun submit(list: List<OfflineItem>, cellId: String = "") {
         rows = list
+        this.cellId = cellId
         notifyDataSetChanged()
     }
 
@@ -39,7 +46,10 @@ class StoreItemAdapter(
         val b = holder.binding
         b.rowName.text = item.name
         b.rowMeta.text = StockText.meta(item.code, item.article, item.allBarcodes)
-        b.rowQty.text = withUom(StorePicker.quantity(item, onTarget), item.uom)
+        val cellQty = if (cellId.isBlank()) null else {
+            (if (onTarget) item.targetCells else item.sourceCells)[cellId] ?: 0.0
+        }
+        b.rowQty.text = withUom(cellQty ?: StorePicker.quantity(item, onTarget), item.uom)
         val cells = snapshot.cellsFor(item, onTarget)
         if (cells.isEmpty()) {
             b.rowStores.visibility = View.GONE

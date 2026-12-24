@@ -62,7 +62,7 @@ class SlotStockTest {
     @Test
     fun `база перемещения получает ячейки складов и остатки по ним`() = runTest {
         api.withStockRow(storeA, stockRow(product1, 5.0))
-        api.withStockRow(storeB, stockRow(product1, 0.0))
+        api.withStockRow(storeB, stockRow(product1, 4.0))
         api.withSlot(storeA, "slot-a1", "A-1")
         api.withSlot(storeA, "slot-a2", "A-2")
         api.withSlot(storeB, "slot-b1", "B-1")

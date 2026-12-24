@@ -117,8 +117,13 @@ class FakeMoySkladApi : MoySkladApi {
     // ------------------------------------------------------------ подготовка
 
     /** Добавляет строку в документ. Повторный вызов с тем же href — это две строки одного товара. */
-    fun withPosition(href: String, quantity: Double, metaType: String = "product"): FakeMoySkladApi = apply {
-        rows += positionJson(href, quantity, metaType)
+    fun withPosition(
+        href: String,
+        quantity: Double,
+        metaType: String = "product",
+        slotHref: String = "",
+    ): FakeMoySkladApi = apply {
+        rows += positionJson(href, quantity, metaType, slotHref)
     }
 
     /** Документ, который вернёт `document()`: так проверяется разбор складов у перемещения. */
@@ -134,6 +139,11 @@ class FakeMoySkladApi : MoySkladApi {
 
     /** Сколько строк документа приходится на товар. */
     fun rowsOf(href: String): Int = rows.count { assortmentHref(it) == href }
+
+    /** Количество товара в конкретной ячейке документа (`slot.meta.href`). */
+    fun totalInSlot(slotHref: String): Double =
+        rows.filter { it.obj("slot")?.obj("meta")?.str("href") == slotHref }
+            .sumOf { it.get("quantity").asDouble }
 
     /** Количества по строкам документа в порядке хранения. */
     fun quantitiesByRow(): List<Double> = rows.map { it.get("quantity").asDouble }
@@ -190,6 +200,7 @@ class FakeMoySkladApi : MoySkladApi {
                 href = link.str("href")!!,
                 quantity = body.get("quantity").asDouble,
                 metaType = link.str("type") ?: "product",
+                slotHref = body.obj("slot")?.obj("meta")?.str("href") ?: "",
             )
         }
         return JsonArray().apply { add(errorResponse()) }
@@ -326,7 +337,13 @@ class FakeMoySkladApi : MoySkladApi {
     private fun assortmentHref(position: JsonObject): String? =
         position.obj("assortment")?.obj("meta")?.str("href")
 
-    private fun positionJson(href: String, quantity: Double, metaType: String): JsonObject {
+    /** Строка позиции документа; [slotHref] — ячейка (`slot.meta.href`), если позиция лежит в ячейке. */
+    private fun positionJson(
+        href: String,
+        quantity: Double,
+        metaType: String,
+        slotHref: String = "",
+    ): JsonObject {
         val id = "pos${++sequence}"
         return JsonObject().apply {
             addProperty("id", id)
@@ -350,6 +367,21 @@ class FakeMoySkladApi : MoySkladApi {
                     )
                 },
             )
+            if (slotHref.isNotBlank()) {
+                add(
+                    "slot",
+                    JsonObject().apply {
+                        add(
+                            "meta",
+                            JsonObject().apply {
+                                addProperty("href", slotHref)
+                                addProperty("type", "slot")
+                                addProperty("mediaType", "application/json")
+                            },
+                        )
+                    },
+                )
+            }
             addProperty("quantity", quantity)
         }
     }

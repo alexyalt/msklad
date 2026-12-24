@@ -6,11 +6,15 @@ import android.os.Bundle
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.doOnLayout
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -62,6 +66,20 @@ class SettingsActivity : AppCompatActivity() {
     /** Последнее состояние модели распознавания: по переходу DOWNLOADING → READY показываем «загружена». */
     private var voiceModelStatus: VoiceModelStatus? = null
 
+    /** Раскрытые разделы настроек: по умолчанию все свёрнуты — на экране компактный список. */
+    private val expandedSections = mutableSetOf<SettingsSection>()
+
+    /** Разделы экрана настроек в порядке сверху вниз. */
+    private enum class SettingsSection { CONNECTION, DOCUMENTS, PRINT, SYNC, STOCK, VOICE, LOG }
+
+    /** Элементы сворачиваемого раздела: заголовок, содержимое, шеврон и сводка в заголовке. */
+    private data class SectionViews(
+        val header: View,
+        val content: View,
+        val chevron: ImageView,
+        val summary: TextView,
+    )
+
     /** Сохранение лога через системный выбор файла: без разрешений на хранилище. */
     private val createLogDocument =
         registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
@@ -93,6 +111,11 @@ class SettingsActivity : AppCompatActivity() {
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        savedInstanceState?.getStringArrayList(STATE_EXPANDED)?.forEach { name ->
+            SettingsSection.values().firstOrNull { it.name == name }?.let { expandedSections += it }
+        }
+        setupSections()
+
         if (savedInstanceState == null) {
             val saved = viewModel.savedSettings()
             binding.loginEdit.setText(saved.login)
@@ -119,13 +142,24 @@ class SettingsActivity : AppCompatActivity() {
         // «Начать»). Включили — скачиваем базу остатков и номенклатуры, выключили — она удаляется.
         binding.stockSearchSwitch.setOnCheckedChangeListener { _, checked ->
             main.setStockSearchEnabled(checked)
+            renderStockSummary(checked)
             if (checked && !main.stockDirectory.value.hasData) {
                 startRemote { main.loadStockDirectory() }
             }
         }
 
+        // Сводки в заголовках разделов видны и в свёрнутом виде, обновляются по ходу ввода.
+        binding.loginEdit.doAfterTextChanged { renderConnectionSummary() }
+        binding.moveEdit.doAfterTextChanged { renderDocumentsSummary() }
+        binding.printServerEdit.doAfterTextChanged { renderPrintSummary() }
+        renderConnectionSummary()
+        renderDocumentsSummary()
+        renderPrintSummary()
+        renderStockSummary(binding.stockSearchSwitch.isChecked)
+
         cachedDocs.putAll(viewModel.cachedDocs())
         for (type in DocumentType.values()) setupDocRow(type)
+        renderDocumentsSummary()
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -143,6 +177,7 @@ class SettingsActivity : AppCompatActivity() {
                         docField(event.type).clearFocus()
                         hideKeyboard(docField(event.type))
                         setEditing(event.type, false)
+                        renderDocumentsSummary()
                     }
                 }
                 launch { main.busy.collect { renderRemoteBusy(it) } }
@@ -194,6 +229,7 @@ class SettingsActivity : AppCompatActivity() {
         remoteBusy = busy
         renderProgress()
         renderSendButton(main.snapshot.value)
+        renderSyncSummary()
     }
 
     /** Кнопка отправки с числом неотправленных строк + сводка последней синхронизации. */
@@ -205,11 +241,13 @@ class SettingsActivity : AppCompatActivity() {
         binding.loadBaseButton.isEnabled = !remoteBusy
         binding.sendButton.isEnabled = !remoteBusy && open > 0
         renderOfflineLines(viewModel.savedSummary())
+        renderSyncSummary()
     }
 
     private fun renderRemoteStatus(text: String) {
         binding.remoteStatusText.text = text
         binding.remoteStatusText.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+        renderSyncSummary()
     }
 
     /** Итог загрузки базы или отправки под кнопками: тем же цветом, что и на главном экране. */
@@ -269,6 +307,7 @@ class SettingsActivity : AppCompatActivity() {
             val res = if (wasImporting) R.string.voice_model_import_done else R.string.voice_model_download_done
             Snackbar.make(binding.root, res, Snackbar.LENGTH_LONG).show()
         }
+        renderVoiceSummary()
     }
 
     /** Счётчик заметок и видимость кнопок отправки/очистки: при пустой книжке их нет. */
@@ -280,6 +319,7 @@ class SettingsActivity : AppCompatActivity() {
         val visible = if (count > 0) View.VISIBLE else View.GONE
         binding.voiceSendButton.visibility = visible
         binding.voiceClearButton.visibility = visible
+        renderVoiceSummary()
     }
 
     /**
@@ -467,9 +507,172 @@ class SettingsActivity : AppCompatActivity() {
         val printServerValid = settings.printServer.isEmpty() || PrintServerAddress.parse(settings.printServer) != null
         binding.printServerLayout.error =
             if (printServerValid) null else getString(R.string.error_print_server)
-        if (settings.login.isEmpty() || settings.password.isEmpty() || settings.moveInput.isEmpty() || !printServerValid) {
+        val invalid = buildList {
+            if (settings.login.isEmpty() || settings.password.isEmpty()) add(SettingsSection.CONNECTION)
+            if (settings.moveInput.isEmpty()) add(SettingsSection.DOCUMENTS)
+            if (!printServerValid) add(SettingsSection.PRINT)
+        }
+        if (invalid.isNotEmpty()) {
+            // Ошибка может быть в свёрнутом разделе — раскрываем его и прокручиваем к нему.
+            invalid.forEach { expandSection(it) }
+            scrollToSection(invalid.first())
             return null
         }
         return settings
+    }
+
+    // ------------------------------------------------------------ сворачиваемые разделы
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putStringArrayList(STATE_EXPANDED, ArrayList(expandedSections.map { it.name }))
+    }
+
+    private fun sectionViews(section: SettingsSection): SectionViews = when (section) {
+        SettingsSection.CONNECTION -> SectionViews(
+            binding.sectionConnectionHeader,
+            binding.sectionConnectionContent,
+            binding.sectionConnectionChevron,
+            binding.summaryConnection,
+        )
+        SettingsSection.DOCUMENTS -> SectionViews(
+            binding.sectionDocumentsHeader,
+            binding.sectionDocumentsContent,
+            binding.sectionDocumentsChevron,
+            binding.summaryDocuments,
+        )
+        SettingsSection.PRINT -> SectionViews(
+            binding.sectionPrintHeader,
+            binding.sectionPrintContent,
+            binding.sectionPrintChevron,
+            binding.summaryPrint,
+        )
+        SettingsSection.SYNC -> SectionViews(
+            binding.sectionSyncHeader,
+            binding.sectionSyncContent,
+            binding.sectionSyncChevron,
+            binding.summarySync,
+        )
+        SettingsSection.STOCK -> SectionViews(
+            binding.sectionStockHeader,
+            binding.sectionStockContent,
+            binding.sectionStockChevron,
+            binding.summaryStock,
+        )
+        SettingsSection.VOICE -> SectionViews(
+            binding.sectionVoiceHeader,
+            binding.sectionVoiceContent,
+            binding.sectionVoiceChevron,
+            binding.summaryVoice,
+        )
+        SettingsSection.LOG -> SectionViews(
+            binding.sectionLogHeader,
+            binding.sectionLogContent,
+            binding.sectionLogChevron,
+            binding.summaryLog,
+        )
+    }
+
+    private fun setupSections() {
+        for (section in SettingsSection.values()) {
+            val views = sectionViews(section)
+            views.header.setOnClickListener { toggleSection(section) }
+            applySectionState(section, animate = false)
+        }
+    }
+
+    private fun toggleSection(section: SettingsSection) {
+        if (!expandedSections.remove(section)) expandedSections.add(section)
+        applySectionState(section, animate = true)
+    }
+
+    private fun expandSection(section: SettingsSection) {
+        if (expandedSections.add(section)) applySectionState(section, animate = false)
+    }
+
+    /** Раскрыть раздел и прокрутить к его заголовку (после перерисовки, когда раздел уже в разметке). */
+    private fun scrollToSection(section: SettingsSection) {
+        val header = sectionViews(section).header
+        header.doOnLayout { binding.settingsScroll.smoothScrollTo(0, header.top) }
+    }
+
+    private fun applySectionState(section: SettingsSection, animate: Boolean) {
+        val expanded = section in expandedSections
+        val views = sectionViews(section)
+        views.content.visibility = if (expanded) View.VISIBLE else View.GONE
+        val rotation = if (expanded) 180f else 0f
+        if (animate) {
+            views.chevron.animate().rotation(rotation).setDuration(CHEVRON_ANIM_MS).start()
+        } else {
+            views.chevron.rotation = rotation
+        }
+    }
+
+    // ------------------------------------------------------------ сводки в заголовках разделов
+
+    /** Подключение: логин или «не заполнено». */
+    private fun renderConnectionSummary() {
+        val login = binding.loginEdit.text?.toString().orEmpty().trim()
+        sectionViews(SettingsSection.CONNECTION).summary.text =
+            if (login.isEmpty()) getString(R.string.settings_summary_not_set) else login
+    }
+
+    /** Документы: проверенное перемещение (имя · дата) или введённый номер. */
+    private fun renderDocumentsSummary() {
+        val input = binding.moveEdit.text?.toString().orEmpty().trim()
+        val doc = cachedDocs[DocumentType.MOVE]?.takeIf { input.isNotEmpty() && (it.input == null || it.input == input) }
+        val text = when {
+            doc != null && doc.name.isNotBlank() -> {
+                val moment = formatDocMoment(doc.moment)
+                if (moment.isEmpty()) doc.name else getString(R.string.doc_loaded, doc.name, moment)
+            }
+            input.isEmpty() -> getString(R.string.settings_summary_documents_none)
+            else -> getString(R.string.settings_summary_documents, input)
+        }
+        sectionViews(SettingsSection.DOCUMENTS).summary.text = text
+    }
+
+    /** Печать этикеток: адрес сервера печати или «Сервер не задан». */
+    private fun renderPrintSummary() {
+        val server = binding.printServerEdit.text?.toString().orEmpty().trim()
+        sectionViews(SettingsSection.PRINT).summary.text =
+            server.ifEmpty { getString(R.string.settings_summary_print_none) }
+    }
+
+    /** Остатки по складам: включён ли универсальный поиск. */
+    private fun renderStockSummary(checked: Boolean) {
+        sectionViews(SettingsSection.STOCK).summary.text = getString(
+            if (checked) R.string.settings_summary_stock_on else R.string.settings_summary_stock_off,
+        )
+    }
+
+    /** Синхронизация: идёт операция (строка статуса) или очередь неотправленных строк. */
+    private fun renderSyncSummary() {
+        val text = when {
+            remoteBusy -> binding.remoteStatusText.text?.toString().orEmpty()
+                .ifBlank { getString(R.string.settings_summary_sync_busy) }
+            else -> {
+                val open = main.snapshot.value.openEntries.size
+                if (open == 0) getString(R.string.settings_summary_sync_idle)
+                else getString(R.string.settings_summary_sync_pending, open)
+            }
+        }
+        sectionViews(SettingsSection.SYNC).summary.text = text
+    }
+
+    /** Голосовые заметки: состояние модели и число заметок в книжке. */
+    private fun renderVoiceSummary() {
+        val text = when (voiceModelStatus?.state) {
+            VoiceModelState.READY -> getString(R.string.settings_summary_voice_ready, viewModel.voiceNotesCount())
+            VoiceModelState.DOWNLOADING -> getString(R.string.settings_summary_voice_downloading)
+            VoiceModelState.ERROR -> getString(R.string.settings_summary_voice_error)
+            else -> getString(R.string.settings_summary_voice_missing)
+        }
+        sectionViews(SettingsSection.VOICE).summary.text = text
+    }
+
+    private companion object {
+        const val STATE_EXPANDED = "expanded_sections"
+        const val CHEVRON_ANIM_MS = 150L
     }
 }

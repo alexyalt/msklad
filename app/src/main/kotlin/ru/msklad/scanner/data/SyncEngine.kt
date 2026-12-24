@@ -55,18 +55,22 @@ class SyncEngine(private val repository: DocumentRepository) {
         var batches = 0
 
         for (type in SYNC_ORDER) {
-            val typeEntries = entries.filter { it.docType == type && it.isOpen }
-            if (typeEntries.isEmpty()) continue
+            val openEntries = entries.filter { it.docType == type && it.isOpen }
+            if (openEntries.isEmpty()) continue
 
             val doc = docs[type]
             if (doc == null) {
-                skipped[type] = typeEntries.size
+                skipped[type] = openEntries.size
                 continue
             }
+            // Ячейка строки — только своего склада: чужую склад документа не примет, такая строка идёт без ячейки.
+            val typeEntries = withDocSlots(openEntries, doc)
 
+            // Ключ позиции — товар и ячейка (у списания/оприходования): у одного товара в разных ячейках
+            // свои строки документа и свои количества.
             val journal = BatchPlanner.aggregate(typeEntries)
             if (journal.isEmpty()) continue
-            val byHref = typeEntries.filter { it.productHref.isNotBlank() }.groupBy { it.productHref }
+            val byKey = typeEntries.filter { it.productHref.isNotBlank() }.groupBy { BatchPlanner.keyOf(it) }
 
             onStage(stageText(type, journal.size))
             try {
@@ -75,19 +79,19 @@ class SyncEngine(private val repository: DocumentRepository) {
 
                 // База по товару: сохранённая в журнале, а если её нет (данные 1.8.0) — текущее
                 // серверное количество без уже отправленных строк: они там заведомо лежат.
-                val baseline = HashMap<String, Double>(journal.size)
-                for (href in journal.keys) {
-                    val stored = BatchPlanner.baselineOf(typeEntries, href)
-                    val value = stored ?: ((onServer[href] ?: 0.0) - sentAmount(byHref[href].orEmpty()))
-                    baseline[href] = value.coerceAtLeast(0.0)
-                    if (stored == null) onBaseline(type, href, baseline.getValue(href))
+                val baseline = LinkedHashMap<String, Double>(journal.size)
+                for (key in journal.keys) {
+                    val stored = BatchPlanner.baselineOf(typeEntries, key)
+                    val value = stored ?: ((onServer[key] ?: 0.0) - sentAmount(byKey[key].orEmpty()))
+                    baseline[key] = value.coerceAtLeast(0.0)
+                    if (stored == null) onBaseline(type, key, baseline.getValue(key))
                 }
 
                 val targets = BatchPlanner.targets(baseline, journal)
 
                 // Уже доехавшее не отправляем повторно: ни запроса, ни риска удвоить количество.
-                for (href in BatchPlanner.delivered(targets, onServer)) {
-                    for (entry in byHref[href].orEmpty()) {
+                for (key in BatchPlanner.delivered(targets, onServer)) {
+                    for (entry in byKey[key].orEmpty()) {
                         confirmed[entry.seq] = entry
                         failed.remove(entry.seq)
                     }
@@ -108,21 +112,21 @@ class SyncEngine(private val repository: DocumentRepository) {
                             repository.putPositions(type, doc.id, rows, batch, metaTypes)
                         }
                         batches++
-                        for (href in report.duplicates) {
-                            for (entry in byHref[href].orEmpty()) {
+                        for (key in report.duplicates) {
+                            for (entry in byKey[key].orEmpty()) {
                                 failed[entry.seq] = FailedLine(entry, duplicateMessage())
                             }
                         }
                         // Отказ сервера по товару: строка остаётся открытой со своей причиной,
                         // остальные товары пачки уже записаны и пойдут в «подтверждено» сверкой.
-                        for ((href, reason) in report.failures) {
-                            for (entry in byHref[href].orEmpty()) {
+                        for ((key, reason) in report.failures) {
+                            for (entry in byKey[key].orEmpty()) {
                                 failed[entry.seq] = FailedLine(entry, reason)
                             }
                         }
                         val sentEntries = batch.keys
                             .filterNot { it in report.rejected }
-                            .flatMap { byHref[it].orEmpty() }
+                            .flatMap { byKey[it].orEmpty() }
                         onSent(sentEntries)
                     } catch (e: CancellationException) {
                         throw e
@@ -132,7 +136,7 @@ class SyncEngine(private val repository: DocumentRepository) {
                         }
                         // Падает только эта пачка: остальные товары едут дальше.
                         val reason = reasonOf(e)
-                        for (entry in batch.keys.flatMap { byHref[it].orEmpty() }) {
+                        for (entry in batch.keys.flatMap { byKey[it].orEmpty() }) {
                             failed[entry.seq] = FailedLine(entry, reason)
                         }
                     }
@@ -141,15 +145,15 @@ class SyncEngine(private val repository: DocumentRepository) {
 
                 val actual = repository.deliveredQuantities(type, doc.id)
                 val delivered = BatchPlanner.delivered(targets, actual)
-                for ((href, hrefEntries) in byHref) {
-                    if (href in delivered) {
-                        for (entry in hrefEntries) {
+                for ((key, keyEntries) in byKey) {
+                    if (key in delivered) {
+                        for (entry in keyEntries) {
                             confirmed[entry.seq] = entry
                             failed.remove(entry.seq)
                         }
                     } else {
-                        val reason = AppText.get(R.string.sync_not_confirmed, hrefEntries.first().name)
-                        for (entry in hrefEntries) {
+                        val reason = AppText.get(R.string.sync_not_confirmed, keyEntries.first().name)
+                        for (entry in keyEntries) {
                             failed.putIfAbsent(entry.seq, FailedLine(entry, reason))
                         }
                     }
@@ -161,7 +165,7 @@ class SyncEngine(private val repository: DocumentRepository) {
                     return Outcome(confirmed.values.toList(), failed.values.toList(), batches, skipped, reasonOf(e))
                 }
                 val reason = reasonOf(e)
-                for (entry in byHref.values.flatten()) {
+                for (entry in byKey.values.flatten()) {
                     failed[entry.seq] = FailedLine(entry, reason)
                 }
             }
@@ -180,13 +184,14 @@ class SyncEngine(private val repository: DocumentRepository) {
         val skipped = mutableMapOf<DocumentType, Int>()
 
         for (type in SYNC_ORDER) {
-            val typeEntries = entries.filter { it.docType == type && it.isOpen && it.productHref.isNotBlank() }
-            if (typeEntries.isEmpty()) continue
+            val openEntries = entries.filter { it.docType == type && it.isOpen && it.productHref.isNotBlank() }
+            if (openEntries.isEmpty()) continue
             val doc = docs[type]
             if (doc == null) {
-                skipped[type] = typeEntries.size
+                skipped[type] = openEntries.size
                 continue
             }
+            val typeEntries = withDocSlots(openEntries, doc)
             onStage(AppText.get(R.string.stage_check_delivery, title(type)))
             try {
                 val actual = repository.deliveredQuantities(type, doc.id)
@@ -194,10 +199,11 @@ class SyncEngine(private val repository: DocumentRepository) {
                     // Строка считается доставленной, если в документе есть её количество.
                     // Для повторных сканов одного товара сверяем суммарное количество по товару,
                     // отсчитывая от базы: в документе лежит «база + журнал», а не только журнал.
-                    val sameProduct = typeEntries.filter { it.productHref == entry.productHref }
-                    val base = sameProduct.firstNotNullOfOrNull { it.baseline } ?: 0.0
-                    val total = base + sameProduct.sumOf { it.quantity }
-                    val onServer = actual[entry.productHref] ?: 0.0
+                    val key = BatchPlanner.keyOf(entry)
+                    val samePosition = typeEntries.filter { BatchPlanner.keyOf(it) == key }
+                    val base = samePosition.firstNotNullOfOrNull { it.baseline } ?: 0.0
+                    val total = base + samePosition.sumOf { it.quantity }
+                    val onServer = actual[key] ?: 0.0
                     if (BatchPlanner.reached(onServer, total)) {
                         confirmed.add(entry)
                     } else {
@@ -212,6 +218,23 @@ class SyncEngine(private val repository: DocumentRepository) {
             }
         }
         return Outcome(confirmed, failed, 0, skipped, null)
+    }
+
+    /**
+     * Строки с ячейкой только своего склада: у списания и оприходования ячейка должна принадлежать складу
+     * документа, иначе сервер её отклонит. Чужая ячейка (склад документа не совпал со складом-источником
+     * базы) отбрасывается — строка уходит без ячейки, как раньше.
+     */
+    private fun withDocSlots(entries: List<JournalEntry>, doc: DocInfo): List<JournalEntry> {
+        // У перемещения ячеек в позициях не задаём: ячейки — только у списания и оприходования.
+        if (doc.type == DocumentType.MOVE) {
+            return entries.map { entry -> if (entry.slotHref.isBlank()) entry else entry.copy(slotHref = "") }
+        }
+        val storeId = uuidOf(doc.store.href).orEmpty()
+        return entries.map { entry ->
+            if (entry.slotHref.isBlank() || slotStoreIdOf(entry.slotHref) == storeId) entry
+            else entry.copy(slotHref = "")
+        }
     }
 
     /** Сколько товара по строкам уже получило подтверждение записи (200 от сервера). */

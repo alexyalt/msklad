@@ -14,19 +14,37 @@ package ru.msklad.scanner.data
  */
 object BatchPlanner {
 
-    /** Суммирует количества строк журнала по товару (порядок — как в журнале). */
+    /**
+     * Ключ позиции документа: товар, а для списания и оприходования ещё и ячейка (`товар|ссылка на ячейку`).
+     * Ячейки нет (перемещение, товар вне ячеек) — ключ равен ссылке на товар, как раньше.
+     * `|` в ссылках API не встречается, поэтому ключи не склеиваются.
+     */
+    fun keyOf(href: String, slotHref: String): String =
+        if (slotHref.isBlank()) href else "$href|$slotHref"
+
+    /** Ключ позиции строки журнала: товар и её ячейка (для списания/оприходования). */
+    fun keyOf(entry: JournalEntry): String = keyOf(entry.productHref, entry.slotHref)
+
+    /** Товар из ключа позиции: часть до `|`. */
+    fun hrefOf(key: String): String = key.substringBefore('|')
+
+    /** Ссылка на ячейку из ключа позиции: часть после `|`; пусто — позиция без ячейки. */
+    fun slotOf(key: String): String = if ('|' in key) key.substringAfter('|') else ""
+
+    /** Суммирует количества строк журнала по ключу позиции — товар и ячейка (порядок — как в журнале). */
     fun aggregate(entries: List<JournalEntry>): LinkedHashMap<String, Double> {
         val result = LinkedHashMap<String, Double>()
         for (entry in entries) {
             if (entry.productHref.isBlank() || entry.quantity <= 0.0) continue
-            result[entry.productHref] = (result[entry.productHref] ?: 0.0) + entry.quantity
+            val key = keyOf(entry)
+            result[key] = (result[key] ?: 0.0) + entry.quantity
         }
         return result
     }
 
-    /** База по товару из строк журнала: первая сохранённая величина, иначе `null` (ещё не отправляли). */
-    fun baselineOf(entries: List<JournalEntry>, href: String): Double? =
-        entries.firstOrNull { it.productHref == href && it.baseline != null }?.baseline
+    /** База по позиции из строк журнала: первая сохранённая величина, иначе `null` (ещё не отправляли). */
+    fun baselineOf(entries: List<JournalEntry>, key: String): Double? =
+        entries.firstOrNull { keyOf(it) == key && it.baseline != null }?.baseline
 
     /**
      * Целевое количество по товару: база плюс весь журнал. Значение абсолютное, поэтому его
@@ -36,7 +54,7 @@ object BatchPlanner {
         baseline: Map<String, Double>,
         journal: Map<String, Double>,
     ): Map<String, Double> {
-        val result = HashMap<String, Double>(baseline.size + journal.size)
+        val result = LinkedHashMap<String, Double>(baseline.size + journal.size)
         result.putAll(baseline)
         for ((href, quantity) in journal) {
             result[href] = (result[href] ?: 0.0) + quantity

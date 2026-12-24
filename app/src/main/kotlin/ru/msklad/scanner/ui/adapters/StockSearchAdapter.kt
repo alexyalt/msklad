@@ -7,6 +7,7 @@ import androidx.recyclerview.widget.RecyclerView
 import ru.msklad.scanner.R
 import ru.msklad.scanner.data.StockDirectory
 import ru.msklad.scanner.data.StockItem
+import ru.msklad.scanner.data.StockText
 import ru.msklad.scanner.data.withUom
 import ru.msklad.scanner.databinding.ItemStoreRowBinding
 
@@ -17,6 +18,7 @@ import ru.msklad.scanner.databinding.ItemStoreRowBinding
 class StockSearchAdapter(
     private val directory: StockDirectory,
     private val onClick: (StockItem) -> Unit,
+    private val onLongClick: (StockItem) -> Unit,
 ) : RecyclerView.Adapter<StockSearchAdapter.Holder>() {
 
     private var rows: List<StockItem> = emptyList()
@@ -37,19 +39,18 @@ class StockSearchAdapter(
         val item = rows[position]
         val b = holder.binding
         b.rowName.text = item.name
-        b.rowMeta.text = listOfNotNull(
-            item.code.takeIf { it.isNotBlank() },
-            item.article.takeIf { it.isNotBlank() },
-            item.allBarcodes.firstOrNull(),
-        ).joinToString(" · ").ifBlank { "—" }
+        b.rowMeta.text = StockText.meta(item.code, item.article, item.allBarcodes)
         val total = item.stores.values.sum()
         b.rowQty.text = if (item.stores.isEmpty()) "" else withUom(total, item.uom)
         val stores = item.stores.entries
             .sortedByDescending { it.value }
             .map { (href, quantity) ->
-                val storeName = directory.storeName(href).ifBlank { "—" }
-                val quantityText = withUom(quantity, item.uom)
-                "$storeName — $quantityText"
+                StockText.storeLine(
+                    storeName = directory.storeName(href),
+                    quantity = quantity,
+                    uom = item.uom,
+                    cells = directory.cellsFor(item, href),
+                )
             }
         if (stores.isEmpty()) {
             b.rowStores.text = b.root.context.getString(R.string.stock_panel_empty)
@@ -59,5 +60,9 @@ class StockSearchAdapter(
             b.rowStores.visibility = View.VISIBLE
         }
         b.root.setOnClickListener { onClick(item) }
+        b.root.setOnLongClickListener {
+            onLongClick(item)
+            true
+        }
     }
 }

@@ -410,6 +410,21 @@ class DocumentRepositoryTest {
         assertEquals("как есть", formatDocMoment("как есть"))
     }
 
+    @Test
+    fun `момент документа для фильтра отчёта — московское время`() {
+        assertEquals("2026-12-17 16:45:00", reportMoment("2026-12-17T16:45:00.000+03:00"))
+        assertEquals("2026-12-17 16:45:00", reportMoment("2026-12-17 16:45:00"))
+        assertEquals("2026-12-17 16:45:00", reportMoment("2026-12-17T16:45:00+03:00"))
+        // Другой пояс пересчитывается в МСК: 05:00 (+05:00) — это 03:00 по Москве.
+        assertEquals("2026-12-17 14:45:00", reportMoment("2026-12-17T16:45:00+05:00"))
+        assertEquals("2026-12-17 19:45:00", reportMoment("2026-12-17T16:45:00Z"))
+        assertEquals("2026-12-17 16:45:00", reportMoment("2026-12-17T16:45+03:00"))
+        assertEquals("2026-12-17 16:45:00", reportMoment("2026-12-17 16:45"))
+        assertEquals(null, reportMoment(null))
+        assertEquals(null, reportMoment("  "))
+        assertEquals(null, reportMoment("как есть"))
+    }
+
     private fun position(href: String, quantity: Double): JsonObject = JsonObject().apply {
         add("assortment", assortment(href))
         addProperty("quantity", quantity)

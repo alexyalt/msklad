@@ -35,7 +35,13 @@ object JournalEditor {
         manual: Boolean,
         type: DocumentType,
         now: Long,
+        preferredSlotId: String = "",
     ): Added {
+        // Списание и оприходование идут в ячейку: выбранную в фильтре списка склада, иначе ту, где товар лежит
+        // на складе-источнике (больше всего). У перемещения ячеек в позициях нет.
+        val slotHref = if (type == DocumentType.MOVE) "" else {
+            snapshot.slotHref(snapshot.slotIdFor(product, preferredSlotId))
+        }
         val entry = JournalEntry(
             seq = snapshot.nextSeq,
             code = if (manual && code.isNotBlank()) code else product.code.ifBlank { code },
@@ -46,6 +52,7 @@ object JournalEditor {
             uom = product.uom,
             state = LineState.QUEUED,
             createdAt = now,
+            slotHref = slotHref,
         )
         return Added(snapshot.addEntry(entry), entry)
     }

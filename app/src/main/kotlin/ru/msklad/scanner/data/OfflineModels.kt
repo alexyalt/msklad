@@ -18,6 +18,10 @@ data class OfflineItem(
     val metaType: String = "product",
     val sourceQty: Double = 0.0,
     val targetQty: Double = 0.0,
+    /** Остаток по ячейкам склада-источника: id ячейки → количество (только положительные). */
+    val sourceCells: Map<String, Double> = emptyMap(),
+    /** Остаток по ячейкам склада-получателя: id ячейки → количество (только положительные). */
+    val targetCells: Map<String, Double> = emptyMap(),
 ) {
     /** Все известные штрихкоды товара, включая единственный из старых снапшотов. */
     val allBarcodes: List<String>
@@ -65,7 +69,17 @@ data class JournalEntry(
      * `null` — товар ещё ни разу не отправляли.
      */
     val baseline: Double? = null,
+    /**
+     * Ячейка хранения для документов списания и оприходования: полная ссылка
+     * `…/entity/store/{склад}/slots/{ячейка}` (её ждёт поле `slot` позиции в API). Пусто — перемещение
+     * (ячейки позиций перемещения не задаём) или у товара на складе-источнике ячеек нет.
+     */
+    val slotHref: String = "",
 ) {
+    /** id ячейки из [slotHref]; пусто, если ячейки нет. */
+    val slotId: String
+        get() = if (slotHref.isBlank()) "" else slotHref.substringBefore('?').substringAfterLast('/')
+
     val isOpen: Boolean
         get() = state == LineState.QUEUED || state == LineState.SENT || state == LineState.ERROR
 
@@ -99,8 +113,54 @@ data class OfflineSnapshot(
     val items: List<OfflineItem> = emptyList(),
     val entries: List<JournalEntry> = emptyList(),
     val nextSeq: Long = 1L,
+    /** Ячейки складов-источника и получателя: id, склад, имя. Пусто — ячеек нет. */
+    val slots: List<SlotRef> = emptyList(),
 ) {
     val hasBase: Boolean get() = items.isNotEmpty()
+
+    /** Имя ячейки по её id; пусто, если ячейки в снимке нет. */
+    fun slotName(id: String): String = slotsById[id]?.name.orEmpty()
+
+    /** Ячейка по её id; null — ячейки в снимке нет. */
+    fun slot(id: String): SlotRef? = slotsById[id]
+
+    /** Полная ссылка на ячейку по её id (`…/entity/store/{склад}/slots/{ячейка}`); пусто — ячейки нет. */
+    fun slotHref(id: String): String = slotsById[id]?.href.orEmpty()
+
+    /**
+     * Ячейка по умолчанию для строки списания/оприходования: где на складе-источнике лежит больше всего товара.
+     * Пусто — товар лежит вне ячеек (или у склада ячеек нет).
+     */
+    fun defaultSlotId(item: OfflineItem): String =
+        item.sourceCells.entries.maxByOrNull { it.value }?.key.orEmpty()
+
+    /**
+     * Ячейка для строки списания/оприходования: выбранная в фильтре [preferred], если в ней есть остаток товара,
+     * иначе ячейка по умолчанию ([defaultSlotId]).
+     */
+    fun slotIdFor(item: OfflineItem, preferred: String = ""): String =
+        preferred.takeIf { it.isNotBlank() && (item.sourceCells[it] ?: 0.0) > StockGuard.EPSILON }
+            ?: defaultSlotId(item)
+
+    /**
+     * Ячейки позиции на складе-источнике ([onTarget] = false) или получателе (true): имя ячейки и
+     * остаток, сначала большие. Пусто — позиция лежит вне ячеек или ячеек у склада нет.
+     */
+    fun cellsFor(item: OfflineItem, onTarget: Boolean): List<CellStock> {
+        val cells = if (onTarget) item.targetCells else item.sourceCells
+        if (cells.isEmpty()) return emptyList()
+        return cells.mapNotNull { (slotId, quantity) ->
+            val slot = slotsById[slotId] ?: return@mapNotNull null
+            CellStock(name = slot.name.ifBlank { "—" }, quantity = quantity)
+        }.sortedByDescending { it.quantity }
+    }
+
+    @Transient
+    private var cachedSlotsById: Map<String, SlotRef>? = null
+
+    private val slotsById: Map<String, SlotRef>
+        get() = cachedSlotsById ?: slots.filter { it.id.isNotBlank() }.associateBy { it.id }
+            .also { cachedSlotsById = it }
 
     /** Открытые (не подтверждённые) строки журнала. */
     val openEntries: List<JournalEntry> get() = entries.filter { it.isOpen }
@@ -130,10 +190,10 @@ data class OfflineSnapshot(
      * Запоминает базу по товару во всех открытых строках этого документа.
      * Уже записанную базу не трогаем: она — точка отсчёта для целевого количества.
      */
-    fun withBaseline(docType: DocumentType, href: String, value: Double): OfflineSnapshot =
+    fun withBaseline(docType: DocumentType, key: String, value: Double): OfflineSnapshot =
         copy(
             entries = entries.map { entry ->
-                if (entry.docType == docType && entry.productHref == href && entry.baseline == null) {
+                if (entry.docType == docType && BatchPlanner.keyOf(entry) == key && entry.baseline == null) {
                     entry.copy(baseline = value)
                 } else {
                     entry

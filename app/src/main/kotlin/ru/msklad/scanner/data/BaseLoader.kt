@@ -32,8 +32,18 @@ internal class BaseLoader(
     suspend fun loadBase(move: DocInfo, onStage: (String) -> Unit = {}): BaseLoad = apiCall {
         val target = move.target
             ?: throw ApiException(AppText.get(R.string.error_move_target_missing))
-        val sourceRows = stockRows(move.store.href)
-        val targetRows = stockRows(target.href)
+        // Остатки берём на дату перемещения (поле moment документа), а не на текущий момент:
+        // в отчёте это фильтр `moment=ГГГГ-ММ-ДД ЧЧ:мм:сс` (МСК). Момент не задан или не
+        // распознан — отчёт без moment, на текущий момент (как раньше).
+        val moment = reportMoment(move.moment)
+        val sourceRows = stockRows(move.store.href, moment)
+        val targetRows = stockRows(target.href, moment)
+        // Ячейки хранения и остатки по ним (1.15.0): только по исходному и целевому складам.
+        // Отчёт по ячейкам — только на текущий момент (`moment` у него нет), поэтому даже при базе на
+        // дату документа ячейки показываются текущие; ошибка этих запросов базу не валит.
+        val slotLoader = SlotLoader(api)
+        val slots = slotLoader.slots(listOf(move.store.href, target.href))
+        val cellsById = slotLoader.cells(slots)
         val items = LinkedHashMap<String, OfflineItem>(sourceRows.size + targetRows.size)
         for ((href, row) in sourceRows) {
             items[href] = OfflineItem(
@@ -47,6 +57,9 @@ internal class BaseLoader(
                 metaType = row.metaType,
                 sourceQty = row.qty,
                 targetQty = 0.0,
+                sourceCells = SlotLoader.cellsOfStore(
+                    cellsById[uuidOf(href).orEmpty()].orEmpty(), slots, move.store.href,
+                ),
             )
         }
         for ((href, row) in targetRows) {
@@ -63,15 +76,25 @@ internal class BaseLoader(
                     metaType = row.metaType,
                     sourceQty = 0.0,
                     targetQty = row.qty,
+                    targetCells = SlotLoader.cellsOfStore(
+                        cellsById[uuidOf(href).orEmpty()].orEmpty(), slots, target.href,
+                    ),
                 )
             } else {
-                exist.copy(targetQty = row.qty)
+                exist.copy(
+                    targetQty = row.qty,
+                    targetCells = SlotLoader.cellsOfStore(
+                        cellsById[uuidOf(href).orEmpty()].orEmpty(), slots, target.href,
+                    ),
+                )
             }
         }
         BaseLoad(
             sourceName = move.store.name,
             targetName = target.name,
             items = fillBarcodes(items.values.toList(), onStage),
+            moment = if (moment != null) formatDocMoment(move.moment) else null,
+            slots = slots,
         )
     }
 
@@ -119,11 +142,16 @@ internal class BaseLoader(
         }
     }
 
-    private suspend fun stockRows(storeHref: String): Map<String, StockRow> {
+    /**
+     * Остатки одного склада из `report/stock/all`. [moment] — дата-время отчёта в формате API
+     * (`ГГГГ-ММ-ДД ЧЧ:мм:сс`, МСК): добавляется к фильтру как `moment=...`; null — на текущий момент.
+     */
+    private suspend fun stockRows(storeHref: String, moment: String? = null): Map<String, StockRow> {
+        val filter = if (moment.isNullOrEmpty()) "store=$storeHref" else "store=$storeHref;moment=$moment"
         val result = LinkedHashMap<String, StockRow>()
         var offset = 0
         while (true) {
-            val rows = api.stock(filter = "store=$storeHref", offset = offset, limit = PAGE_LIMIT).rows()
+            val rows = api.stock(filter = filter, offset = offset, limit = PAGE_LIMIT).rows()
             for (row in rows) {
                 // В отчёте report/stock/all строка описывает товар напрямую: href лежит в meta.href,
                 // поля assortment в ответе нет.

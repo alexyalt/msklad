@@ -1,5 +1,6 @@
 package ru.msklad.scanner.api
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import retrofit2.http.Body
@@ -116,4 +117,27 @@ interface MoySkladApi {
         @Query("offset") offset: Int = 0,
         @Query("limit") limit: Int = 1000,
     ): JsonObject
+
+    /**
+     * Ячейки склада (`entity/store/{id}/slots`) — адресное хранение: `id`, `name`, `barcode`.
+     * Пустой список означает, что у склада ячеек нет. Ячейки есть не у всех складов.
+     */
+    @GET("entity/store/{id}/slots")
+    suspend fun slots(
+        @Path("id") id: String,
+        @Query("offset") offset: Int = 0,
+        @Query("limit") limit: Int = 1000,
+    ): JsonObject
+
+    /**
+     * Краткий отчёт «Остатки по ячейкам» (`report/stock/byslot/current`): массив строк
+     * `{assortmentId, storeId, slotId, stock}` — только товары, лежащие в ячейках (товары вне ячеек
+     * в отчёт не попадают). Без листания: всё приходит одним ответом. В фильтре обязателен
+     * `storeId=<uuid>[,<uuid>…]` (или `assortmentId`). Отчёт только на текущий момент — параметра
+     * `moment` у него нет.
+     */
+    @GET("report/stock/byslot/current")
+    suspend fun stockBySlot(
+        @Query("filter") filter: String,
+    ): JsonArray
 }

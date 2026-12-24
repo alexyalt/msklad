@@ -4,6 +4,7 @@ import com.google.gson.JsonParser
 import retrofit2.HttpException
 import ru.msklad.scanner.AppText
 import ru.msklad.scanner.R
+import ru.msklad.scanner.data.OPTIONAL_HTTP_CODES
 import java.io.IOException
 
 class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause)

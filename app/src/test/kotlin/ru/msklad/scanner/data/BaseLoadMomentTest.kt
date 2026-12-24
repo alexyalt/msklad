@@ -32,6 +32,9 @@ class BaseLoadMomentTest {
         moment = moment,
     )
 
+    private fun productHref(n: Int) =
+        "https://api.moysklad.ru/api/remap/1.2/entity/product/00000000-0000-0000-0000-0000000000%02d".format(n)
+
     private fun stockRow(n: Int, qty: Double): JsonObject = JsonObject().apply {
         addProperty("name", "Товар $n")
         addProperty("code", "00$n")
@@ -39,11 +42,20 @@ class BaseLoadMomentTest {
         add(
             "meta",
             JsonObject().apply {
-                addProperty("href", "https://api.moysklad.ru/api/remap/1.2/entity/product/00000000-0000-0000-0000-0000000000%02d".format(n))
+                addProperty("href", productHref(n))
                 addProperty("type", "product")
             },
         )
     }
+
+    /** Карточка товара для добора штрихкодов (после остатков `loadBase` читает карточки). */
+    private fun withCard(n: Int): FakeMoySkladApi = api.withCard(
+        "product",
+        JsonObject().apply {
+            addProperty("id", "00000000-0000-0000-0000-0000000000%02d".format(n))
+            add("meta", JsonObject().apply { addProperty("href", productHref(n)) })
+        },
+    )
 
     @Before
     fun setUp() {
@@ -54,6 +66,7 @@ class BaseLoadMomentTest {
     fun `остатки обоих складов запрашиваются на момент перемещения`() = runTest {
         api.withStockRow(storeA, stockRow(1, 5.0))
         api.withStockRow(storeB, stockRow(1, 2.0))
+        withCard(1)
 
         val base = repository.loadBase(move("2026-12-17T16:45:00.000+03:00"))
 
@@ -71,6 +84,7 @@ class BaseLoadMomentTest {
     @Test
     fun `без момента перемещения остатки берутся на текущий момент`() = runTest {
         api.withStockRow(storeA, stockRow(1, 5.0))
+        withCard(1)
 
         val base = repository.loadBase(move(null))
 
@@ -81,6 +95,7 @@ class BaseLoadMomentTest {
     @Test
     fun `момент в другом поясе пересчитывается в московское время`() = runTest {
         api.withStockRow(storeA, stockRow(1, 5.0))
+        withCard(1)
 
         val base = repository.loadBase(move("2026-12-17T16:45:00+05:00"))
 

@@ -85,7 +85,10 @@ class SyncFlow(
             ResultView(
                 title = text.get(R.string.base_loaded_title),
                 detail = text.get(R.string.base_loaded_detail, base.sourceName, base.targetName),
-                extra = text.get(R.string.base_loaded_count, base.items.size),
+                extra = listOfNotNull(
+                    text.get(R.string.base_loaded_count, base.items.size),
+                    base.moment?.let { text.get(R.string.base_loaded_moment, it) },
+                ).joinToString("\n"),
                 highlight = Highlight.SUCCESS,
             )
         )

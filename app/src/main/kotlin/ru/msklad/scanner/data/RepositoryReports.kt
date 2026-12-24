@@ -5,6 +5,11 @@ data class BaseLoad(
     val sourceName: String,
     val targetName: String,
     val items: List<OfflineItem>,
+    /**
+     * Момент, на который взяты остатки (дата перемещения), в понятном виде `17.12.2026 16:45`;
+     * null — остатки на текущий момент (у перемещения нет/не распознан момент).
+     */
+    val moment: String? = null,
 )
 
 /** Итог пакетной отправки одного документа. */

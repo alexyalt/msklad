@@ -89,6 +89,7 @@
     <string name="base_loaded_title">База загружена</string>
     <string name="base_loaded_detail">%1$s → %2$s</string>
     <string name="base_loaded_count">Товаров с остатком: %1$d</string>
+    <string name="base_loaded_moment">Остатки на дату перемещения: %1$s</string>
     <string name="sync_empty">Журнал пуст — отправлять нечего</string>
     <string name="sync_confirmed">Подтверждено и убрано из журнала: %1$d</string>
     <string name="sync_batches">Запросов на запись: %1$d</string>

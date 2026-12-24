@@ -63,6 +63,9 @@ class FakeMoySkladApi : MoySkladApi {
     /** Сколько ближайших вызовов `stock()` упадут обрывом связи: проверка повтора страницы. */
     var stockIoFailures: Int = 0
 
+    /** Фильтры всех вызовов `stock()` («`store=…`», «`store=…;moment=…`») — для проверки даты остатков. */
+    val stockFilters = mutableListOf<String>()
+
     /** Номенклатура постранично, как `entity/assortment`. */
     private val assortmentRows = mutableListOf<JsonObject>()
 
@@ -234,7 +237,13 @@ class FakeMoySkladApi : MoySkladApi {
         offset: Int,
         limit: Int,
     ): JsonObject {
-        val store = filter.removePrefix("store=")
+        stockFilters += filter
+        // Фильтр отчёта — условия через «;»: `store=<ссылка>;moment=<дата>`. Остатки в фейке не зависят от даты,
+        // но сам moment запоминается в [stockFilters].
+        val store = filter.split(';')
+            .firstOrNull { it.startsWith("store=") }
+            ?.removePrefix("store=")
+            .orEmpty()
         if (stockIoFailures > 0) {
             stockIoFailures--
             throw IOException("обрыв связи")

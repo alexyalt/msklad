@@ -79,7 +79,7 @@ class SyncEngine(private val repository: DocumentRepository) {
 
                 // База по товару: сохранённая в журнале, а если её нет (данные 1.8.0) — текущее
                 // серверное количество без уже отправленных строк: они там заведомо лежат.
-                val baseline = HashMap<String, Double>(journal.size)
+                val baseline = LinkedHashMap<String, Double>(journal.size)
                 for (key in journal.keys) {
                     val stored = BatchPlanner.baselineOf(typeEntries, key)
                     val value = stored ?: ((onServer[key] ?: 0.0) - sentAmount(byKey[key].orEmpty()))

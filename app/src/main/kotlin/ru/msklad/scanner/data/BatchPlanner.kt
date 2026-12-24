@@ -54,7 +54,7 @@ object BatchPlanner {
         baseline: Map<String, Double>,
         journal: Map<String, Double>,
     ): Map<String, Double> {
-        val result = HashMap<String, Double>(baseline.size + journal.size)
+        val result = LinkedHashMap<String, Double>(baseline.size + journal.size)
         result.putAll(baseline)
         for ((href, quantity) in journal) {
             result[href] = (result[href] ?: 0.0) + quantity

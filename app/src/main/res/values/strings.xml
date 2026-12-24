@@ -129,6 +129,25 @@
     <string name="error_required">Обязательное поле</string>
     <string name="error_batch">Пакет — целое число от 1 до 500</string>
     <string name="settings_status">Состояние</string>
+    <!-- Экран настроек: сворачиваемые разделы (заголовок + сводка + шеврон). -->
+    <string name="settings_section_connection">Подключение</string>
+    <string name="settings_section_documents">Документы</string>
+    <string name="settings_section_print">Печать этикеток</string>
+    <string name="settings_section_log">Журнал и диагностика</string>
+    <string name="settings_summary_not_set">не заполнено</string>
+    <string name="settings_summary_documents_none">Перемещение не выбрано</string>
+    <string name="settings_summary_documents">Перемещение: %1$s</string>
+    <string name="settings_summary_print_none">Сервер не задан</string>
+    <string name="settings_summary_sync_idle">Нет неотправленных строк</string>
+    <string name="settings_summary_sync_pending">Неотправленных строк: %1$d</string>
+    <string name="settings_summary_sync_busy">Выполняется…</string>
+    <string name="settings_summary_stock_on">Универсальный поиск включён</string>
+    <string name="settings_summary_stock_off">Универсальный поиск выключен</string>
+    <string name="settings_summary_voice_ready">Модель загружена · заметок: %1$d</string>
+    <string name="settings_summary_voice_missing">Модель не загружена</string>
+    <string name="settings_summary_voice_downloading">Загрузка модели…</string>
+    <string name="settings_summary_voice_error">Ошибка загрузки модели</string>
+    <string name="settings_summary_log">Журнал за 3 суток</string>
     <string name="operation_log_title">Журнал сканирований и отправок</string>
     <string name="operation_log_helper">Хранится 3 суток: время, тип операции, склады, код товара и количество.</string>
     <string name="download_log">Скачать лог</string>

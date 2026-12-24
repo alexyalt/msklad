@@ -13,6 +13,9 @@
   (голосовые заметки, этапы 1–2 по `voiceplan.md`).
   Один модуль `app` (Kotlin, minSdk 24, compileSdk/targetSdk 34, ViewBinding, Retrofit + Gson + OkHttp,
   CameraX, ML Kit barcode-scanning).
+- Активная ветка `feat/1.15.0-stock-date-settings` (PR #14, не слита в `main`): остатки базы на дату перемещения
+  (`moment` в фильтре `report/stock/all`) и сворачиваемые разделы экрана настроек; версия в ветке —
+  **1.15.0** (`versionCode` 28).
 - Ветка `feat/1.14.0-voice-notes` слита в `main` merge-коммитом (PR #13, `78eae8d`), сборка main в Actions — success.
   Активной рабочей ветки нет; следующая задача заводится от `main` 1.14.0. Ветка `feat/1.14.0-voice-notes` не удалена —
   удаление по подтверждению владельца.

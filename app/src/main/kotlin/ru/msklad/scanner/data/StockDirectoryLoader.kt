@@ -90,6 +90,15 @@ internal class StockDirectoryLoader(
             }
         }
 
+        // Ячейки складов (адресное хранение) и остатки по ним (1.15.0). Ячейки есть не у всех складов:
+        // у склада без них `entity/store/{id}/slots` отдаёт пустой список. Остатки по ячейкам — отдельный
+        // отчёт `report/stock/byslot/current`: только товары в ячейках, только на текущий момент (`moment`
+        // у него нет), всё одним ответом без листания. Ошибка этих запросов не валит справочник:
+        // без ячеек он такой же, как раньше.
+        val slotLoader = SlotLoader(api)
+        val slots = slotLoader.slots(leafStores.keys.toList())
+        val cellsById = slotLoader.cells(slots)
+
         val items = LinkedHashMap<String, StockItem>()
         offset = 0
         pages = 0
@@ -107,6 +116,7 @@ internal class StockDirectoryLoader(
                     metaType = row.metaType() ?: metaTypes[href] ?: "product",
                     // Отрицательные остатки (перепродажи) в карточку не попадают: только что есть на складе.
                     stores = quantities[href].orEmpty().filterValues { it > EPSILON },
+                    cells = cellsById[uuidOf(href).orEmpty()].orEmpty().filterValues { it > EPSILON },
                 )
             }
             offset += rows.size
@@ -120,6 +130,7 @@ internal class StockDirectoryLoader(
             savedAt = System.currentTimeMillis(),
             stores = leafStores.map { (href, name) -> StoreRef(href, name) }.sortedBy { it.name.lowercase() },
             items = items.values.toList(),
+            slots = slots,
         )
     }
 

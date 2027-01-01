@@ -63,6 +63,9 @@ class FakeMoySkladApi : MoySkladApi {
     /** Сколько ближайших вызовов `stock()` упадут обрывом связи: проверка повтора страницы. */
     var stockIoFailures: Int = 0
 
+    /** Фильтры всех вызовов `stock()` («`store=…`», «`store=…;moment=…`») — для проверки даты остатков. */
+    val stockFilters = mutableListOf<String>()
+
     /** Номенклатура постранично, как `entity/assortment`. */
     private val assortmentRows = mutableListOf<JsonObject>()
 
@@ -114,8 +117,13 @@ class FakeMoySkladApi : MoySkladApi {
     // ------------------------------------------------------------ подготовка
 
     /** Добавляет строку в документ. Повторный вызов с тем же href — это две строки одного товара. */
-    fun withPosition(href: String, quantity: Double, metaType: String = "product"): FakeMoySkladApi = apply {
-        rows += positionJson(href, quantity, metaType)
+    fun withPosition(
+        href: String,
+        quantity: Double,
+        metaType: String = "product",
+        slotHref: String = "",
+    ): FakeMoySkladApi = apply {
+        rows += positionJson(href, quantity, metaType, slotHref)
     }
 
     /** Документ, который вернёт `document()`: так проверяется разбор складов у перемещения. */
@@ -131,6 +139,11 @@ class FakeMoySkladApi : MoySkladApi {
 
     /** Сколько строк документа приходится на товар. */
     fun rowsOf(href: String): Int = rows.count { assortmentHref(it) == href }
+
+    /** Количество товара в конкретной ячейке документа (`slot.meta.href`). */
+    fun totalInSlot(slotHref: String): Double =
+        rows.filter { it.obj("slot")?.obj("meta")?.str("href") == slotHref }
+            .sumOf { it.get("quantity").asDouble }
 
     /** Количества по строкам документа в порядке хранения. */
     fun quantitiesByRow(): List<Double> = rows.map { it.get("quantity").asDouble }
@@ -187,6 +200,7 @@ class FakeMoySkladApi : MoySkladApi {
                 href = link.str("href")!!,
                 quantity = body.get("quantity").asDouble,
                 metaType = link.str("type") ?: "product",
+                slotHref = body.obj("slot")?.obj("meta")?.str("href") ?: "",
             )
         }
         return JsonArray().apply { add(errorResponse()) }
@@ -234,7 +248,13 @@ class FakeMoySkladApi : MoySkladApi {
         offset: Int,
         limit: Int,
     ): JsonObject {
-        val store = filter.removePrefix("store=")
+        stockFilters += filter
+        // Фильтр отчёта — условия через «;»: `store=<ссылка>;moment=<дата>`. Остатки в фейке не зависят от даты,
+        // но сам moment запоминается в [stockFilters].
+        val store = filter.split(';')
+            .firstOrNull { it.startsWith("store=") }
+            ?.removePrefix("store=")
+            .orEmpty()
         if (stockIoFailures > 0) {
             stockIoFailures--
             throw IOException("обрыв связи")
@@ -252,6 +272,45 @@ class FakeMoySkladApi : MoySkladApi {
     override suspend fun assortmentPage(offset: Int, limit: Int): JsonObject {
         if (assortmentRows.isEmpty()) notStubbed("assortmentPage")
         return page(assortmentRows, offset, limit)
+    }
+
+    // ------------------------------------------------------------ ячейки хранения (1.15.0)
+
+    /** Ячейки по складу: uuid склада → строки `entity/store/{id}/slots` (`id`, `name`). */
+    private val slotRows = mutableMapOf<String, MutableList<JsonObject>>()
+
+    /** Остатки по ячейкам: строки `report/stock/byslot/current` (`assortmentId`, `storeId`, `slotId`, `stock`). */
+    private val bySlotRows = mutableListOf<JsonObject>()
+
+    /** Фильтры всех вызовов `stockBySlot()` — для проверки, что склады спрашиваются пачками. */
+    val bySlotFilters = mutableListOf<String>()
+
+    fun withSlot(storeHref: String, id: String, name: String): FakeMoySkladApi = apply {
+        val storeId = storeHref.substringBefore('?').substringAfterLast('/')
+        slotRows.getOrPut(storeId) { mutableListOf() } += JsonObject().apply {
+            addProperty("id", id)
+            addProperty("name", name)
+        }
+    }
+
+    fun withSlotStock(assortmentId: String, storeId: String, slotId: String, stock: Double): FakeMoySkladApi = apply {
+        bySlotRows += JsonObject().apply {
+            addProperty("assortmentId", assortmentId)
+            addProperty("storeId", storeId)
+            addProperty("slotId", slotId)
+            addProperty("stock", stock)
+        }
+    }
+
+    override suspend fun slots(id: String, offset: Int, limit: Int): JsonObject =
+        page(slotRows[id].orEmpty(), offset, limit)
+
+    override suspend fun stockBySlot(filter: String): JsonArray {
+        bySlotFilters += filter
+        val ids = filter.removePrefix("storeId=").split(',').map { it.trim() }.filter { it.isNotBlank() }
+        return JsonArray().apply {
+            bySlotRows.filter { it.str("storeId") in ids }.forEach { add(it.deepCopy()) }
+        }
     }
 
     // ------------------------------------------------------------ служебное
@@ -278,7 +337,13 @@ class FakeMoySkladApi : MoySkladApi {
     private fun assortmentHref(position: JsonObject): String? =
         position.obj("assortment")?.obj("meta")?.str("href")
 
-    private fun positionJson(href: String, quantity: Double, metaType: String): JsonObject {
+    /** Строка позиции документа; [slotHref] — ячейка (`slot.meta.href`), если позиция лежит в ячейке. */
+    private fun positionJson(
+        href: String,
+        quantity: Double,
+        metaType: String,
+        slotHref: String = "",
+    ): JsonObject {
         val id = "pos${++sequence}"
         return JsonObject().apply {
             addProperty("id", id)
@@ -302,6 +367,21 @@ class FakeMoySkladApi : MoySkladApi {
                     )
                 },
             )
+            if (slotHref.isNotBlank()) {
+                add(
+                    "slot",
+                    JsonObject().apply {
+                        add(
+                            "meta",
+                            JsonObject().apply {
+                                addProperty("href", slotHref)
+                                addProperty("type", "slot")
+                                addProperty("mediaType", "application/json")
+                            },
+                        )
+                    },
+                )
+            }
             addProperty("quantity", quantity)
         }
     }

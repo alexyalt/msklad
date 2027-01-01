@@ -27,6 +27,7 @@ object LossFill {
                 uom = item.uom,
                 state = LineState.QUEUED,
                 createdAt = now,
+                slotHref = snapshot.slotHref(snapshot.defaultSlotId(item)),
             )
         }
     }

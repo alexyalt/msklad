@@ -1,6 +1,10 @@
 package ru.msklad.scanner.data
 
 import ru.msklad.scanner.R
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Тип документа МойСклад, с которым работает приложение.
@@ -49,6 +53,23 @@ val DocumentType.lowerTitleRes: Int
 
 data class StoreRef(val href: String, val name: String)
 
+/** Ячейка склада (адресное хранение): id, склад-владелец и имя, которое видит кладовщик. */
+data class SlotRef(
+    val id: String = "",
+    val storeHref: String = "",
+    val name: String = "",
+) {
+    /** Полная ссылка на ячейку в API: `…/entity/store/{склад}/slots/{ячейка}`; пусто, если склад или id не заданы. */
+    val href: String
+        get() = if (storeHref.isBlank() || id.isBlank()) "" else "${storeHref.substringBefore('?')}/slots/$id"
+}
+
+/** id склада из ссылки на ячейку `…/entity/store/{склад}/slots/{ячейка}`; пусто — ссылка не на ячейку. */
+internal fun slotStoreIdOf(slotHref: String): String {
+    if (slotHref.isBlank() || "/slots/" !in slotHref) return ""
+    return uuidOf(slotHref.substringBefore('?').substringBefore("/slots/")).orEmpty()
+}
+
 /**
  * Резолвнутый документ. Для перемещения [store] — исходный склад, [target] — целевой.
  * Для оприходования и списания [store] — склад документа, [target] = null.
@@ -85,6 +106,50 @@ fun formatDocMoment(raw: String?): String {
 }
 
 private val DOC_MOMENT_REGEX = Regex("""^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})""")
+
+/**
+ * Момент документа для фильтра отчёта `report/stock/all` (`filter=store=...;moment=...`):
+ * `2026-12-17T16:45:00.000+03:00` -> `2026-12-17 16:45:00`.
+ *
+ * Отчёт «Остатки» принимает дату-время в фильтре в формате `ГГГГ-ММ-ДД ЧЧ:мм:сс` по Москве
+ * (МСК, UTC+3) — см. «Формат даты и времени» API 1.2. Поэтому пояс из ISO-строки документа
+ * пересчитываем в МСК, а строку без пояса считаем уже московской.
+ * Непонятный формат — null: тогда остатки запрашиваются на текущий момент, как раньше.
+ */
+fun reportMoment(raw: String?): String? {
+    val text = raw?.trim().orEmpty()
+    if (text.isEmpty()) return null
+    val match = API_MOMENT_REGEX.matchEntire(text) ?: return null
+    val (date, hourMinute, secondsPart, zone) = match.destructured
+    val seconds = secondsPart.ifEmpty { "00" }
+    val shiftMinutes = when {
+        zone.isEmpty() -> 0
+        zone == "Z" -> MSK_OFFSET_MINUTES
+        else -> {
+            val sign = if (zone[0] == '-') -1 else 1
+            val digits = zone.substring(1).replace(":", "")
+            val offset = digits.substring(0, 2).toInt() * 60 + digits.substring(2, 4).toInt()
+            MSK_OFFSET_MINUTES - sign * offset
+        }
+    }
+    return runCatching {
+        val utc = TimeZone.getTimeZone("UTC")
+        val parse = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
+            isLenient = false
+            timeZone = utc
+        }
+        val calendar = Calendar.getInstance(utc)
+        calendar.time = parse.parse("$date $hourMinute:$seconds") ?: return null
+        calendar.add(Calendar.MINUTE, shiftMinutes)
+        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = utc }.format(calendar.time)
+    }.getOrNull()
+}
+
+/** Пояс МСК: UTC+3, перевода на летнее время нет. */
+private const val MSK_OFFSET_MINUTES = 3 * 60
+
+private val API_MOMENT_REGEX =
+    Regex("""^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2}))?(?:\.\d+)?\s*(Z|[+-]\d{2}:?\d{2})?$""")
 
 data class AddResult(
     val docType: DocumentType,

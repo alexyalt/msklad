@@ -22,6 +22,11 @@ data class StockItem(
     val metaType: String = "product",
     /** Остаток по складам: href склада → количество. Склады с нулевым и отрицательным остатком не хранятся. */
     val stores: Map<String, Double> = emptyMap(),
+    /**
+     * Остаток по ячейкам: id ячейки → количество (только положительные). Ячейка принадлежит складу,
+     * см. [StockDirectory.slots]. Пусто — товар лежит вне ячеек или у склада нет адресного хранения.
+     */
+    val cells: Map<String, Double> = emptyMap(),
 ) {
     val barcode: String get() = barcodes.firstOrNull().orEmpty()
     val allBarcodes: List<String> get() = barcodes
@@ -39,11 +44,34 @@ data class StockDirectory(
     val savedAt: Long = 0L,
     val stores: List<StoreRef> = emptyList(),
     val items: List<StockItem> = emptyList(),
+    /** Ячейки складов (адресное хранение): id, склад, имя. Пусто — ячеек нет ни у одного склада. */
+    val slots: List<SlotRef> = emptyList(),
 ) {
     val hasData: Boolean get() = items.isNotEmpty()
 
     fun storeName(href: String): String =
         stores.firstOrNull { it.href == href }?.name?.takeIf { it.isNotBlank() } ?: ""
+
+    /** Имя ячейки по её id; пусто, если ячейки в справочнике нет. */
+    fun slotName(id: String): String = slotsById[id]?.name.orEmpty()
+
+    /**
+     * Ячейки, где лежит позиция на складе: имя ячейки и количество, сначала большие остатки.
+     * Пусто — на этом складе позиция лежит вне ячеек (или ячеек нет).
+     */
+    fun cellsFor(item: StockItem, storeHref: String): List<CellStock> =
+        item.cells.mapNotNull { (slotId, quantity) ->
+            val slot = slotsById[slotId] ?: return@mapNotNull null
+            if (slot.storeHref != storeHref) return@mapNotNull null
+            CellStock(name = slot.name.ifBlank { "—" }, quantity = quantity)
+        }.sortedByDescending { it.quantity }
+
+    @Transient
+    private var cachedSlotsById: Map<String, SlotRef>? = null
+
+    private val slotsById: Map<String, SlotRef>
+        get() = cachedSlotsById ?: slots.filter { it.id.isNotBlank() }.associateBy { it.id }
+            .also { cachedSlotsById = it }
 
     /**
      * Точное совпадение: штрихкод → код → артикул → часть названия. Так же ищет ручной ввод на главном экране.
@@ -150,10 +178,17 @@ data class StockDirectory(
         get() = cachedIndex ?: SearchIndex(items).also { cachedIndex = it }
 
     companion object {
-        const val SCHEMA = 2
+        /** 3 — у позиций появились остатки по ячейкам ([StockItem.cells]), у справочника — [slots]. */
+        const val SCHEMA = 3
         const val MAX_SEARCH = 100
     }
 }
+
+/** Ячейка позиции в окне поиска: имя ячейки и остаток в ней. */
+data class CellStock(
+    val name: String = "",
+    val quantity: Double = 0.0,
+)
 
 /** Строка «сколько этого товара на складе» для окна под полем ввода. */
 data class StoreStock(

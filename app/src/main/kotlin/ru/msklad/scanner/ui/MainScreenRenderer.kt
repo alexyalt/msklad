@@ -84,7 +84,6 @@ class MainScreenRenderer(
 
     fun renderBusy(busy: Boolean) {
         binding.progressBar.visibility = if (busy) View.VISIBLE else View.GONE
-        binding.checkButton.isEnabled = !busy
         binding.clearButton.isEnabled = !busy && snapshot().entries.isNotEmpty()
         renderFillLossButton()
     }

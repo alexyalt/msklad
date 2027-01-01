@@ -2,6 +2,35 @@
 <resources>
     <style name="Theme.MSklad" parent="Theme.Material3.Light.NoActionBar" />
 
+    <!-- Экран настроек: сворачиваемый раздел — заголовок со сводкой и шевроном. -->
+    <style name="SettingsSectionHeader">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">56dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">10dp</item>
+        <item name="android:background">?attr/selectableItemBackground</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <style name="SettingsSectionSummary">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textAppearance">?attr/textAppearanceBodySmall</item>
+        <item name="android:textColor">@color/text_secondary</item>
+    </style>
+
+    <style name="SettingsSectionDivider">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">1dp</item>
+        <item name="android:background">@color/item_separator</item>
+    </style>
+
     <style name="KeypadKey" parent="Widget.Material3.Button">
         <item name="android:layout_height">48dp</item>
         <item name="android:layout_margin">2dp</item>

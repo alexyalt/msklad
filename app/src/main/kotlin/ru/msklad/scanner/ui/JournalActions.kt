@@ -18,6 +18,12 @@ import ru.msklad.scanner.data.withUom
  */
 interface JournalHost : SyncHost {
     val currentDocType: DocumentType
+
+    /** Ячейка, выбранная в фильтре списка склада-источника для следующей строки списания/оприходования; пусто — нет. */
+    val preferredSlotId: String
+
+    /** Ячейка из фильтра израсходована (строка добавлена) — следующая берёт ячейку по умолчанию. */
+    fun clearPreferredSlot()
     fun clearInput()
 }
 
@@ -91,7 +97,10 @@ class JournalActions(
             )
             return false
         }
-        val added = JournalEditor.add(snapshot, product, code, quantity, manual, type, System.currentTimeMillis())
+        val added = JournalEditor.add(
+            snapshot, product, code, quantity, manual, type, System.currentTimeMillis(), host.preferredSlotId,
+        )
+        host.clearPreferredSlot()
         val updated = added.snapshot
         host.save(updated)
         host.logOperation(added.entry, OperationEvent.SCAN)

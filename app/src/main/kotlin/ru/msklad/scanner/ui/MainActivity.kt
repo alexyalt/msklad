@@ -116,7 +116,6 @@ class MainActivity : AppCompatActivity() {
         binding.submitButton.setOnClickListener { submitManual() }
         binding.quantityMinus.setOnClickListener { stepQuantity(-1.0) }
         binding.quantityPlus.setOnClickListener { stepQuantity(1.0) }
-        binding.checkButton.setOnClickListener { viewModel.checkDelivery() }
         binding.clearButton.setOnClickListener { confirmClear() }
         binding.fillLossButton.setOnClickListener { confirmFillLoss() }
         // Универсальный поиск по складам (1.11.0): одна лупа в строке П·О·С, рядом с кнопкой сканера.
@@ -260,7 +259,9 @@ class MainActivity : AppCompatActivity() {
     private fun showStoreItems(onTarget: Boolean) {
         if (!snapshot.hasBase) return
         val storeName = if (onTarget) snapshot.targetName else snapshot.sourceName
-        StoreItemsDialog.show(this, storeName, viewModel.storeItems(onTarget), onTarget) { item, target ->
+        StoreItemsDialog.show(this, storeName, viewModel.storeItems(onTarget), onTarget, snapshot) { item, target, cellId ->
+            // Ячейка из фильтра списка: строка списания/оприходования пойдёт в неё (1.16.0).
+            viewModel.rememberPickCell(cellId, target)
             pickCode(item, target)
         }
     }

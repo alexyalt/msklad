@@ -34,7 +34,6 @@
     <string name="sync_section_title">Синхронизация с сервером</string>
     <string name="send_button">Отправить (%1$d)</string>
     <string name="send_button_empty">Отправить</string>
-    <string name="check_button">Проверить</string>
     <string name="fill_loss_button">Загр. расх.</string>
     <string name="fill_loss_confirm">Добавить в документ списания все оставшиеся остатки исходного склада (%1$d поз.)? Уже добавленные строки журнала сохранятся.</string>
     <string name="fill_loss_empty">На исходном складе нет остатков для списания</string>
@@ -67,6 +66,11 @@
     <string name="store_search_hint">Поиск: код или часть названия</string>
     <string name="store_empty">На этом складе нет позиций с остатком</string>
     <string name="store_nothing_found">Ничего не найдено</string>
+    <!-- Фильтр по ячейке в окне «позиции склада» (1.16.0). -->
+    <string name="store_filter_cells">Фильтр по ячейке</string>
+    <string name="store_cells_all">Все ячейки</string>
+    <string name="store_cell_filter_active">Ячейка: %1$s</string>
+    <string name="store_cells_nothing">В этой ячейке ничего нет</string>
     <string name="removed_title">Удалено из журнала: %1$s</string>
     <string name="removed_detail">%1$s вернулось в локальный остаток</string>
     <string name="journal_cleared">Журнал очищен</string>
@@ -89,6 +93,7 @@
     <string name="base_loaded_title">База загружена</string>
     <string name="base_loaded_detail">%1$s → %2$s</string>
     <string name="base_loaded_count">Товаров с остатком: %1$d</string>
+    <string name="base_loaded_moment">Остатки на дату перемещения: %1$s</string>
     <string name="sync_empty">Журнал пуст — отправлять нечего</string>
     <string name="sync_confirmed">Подтверждено и убрано из журнала: %1$d</string>
     <string name="sync_batches">Запросов на запись: %1$d</string>
@@ -128,6 +133,25 @@
     <string name="error_required">Обязательное поле</string>
     <string name="error_batch">Пакет — целое число от 1 до 500</string>
     <string name="settings_status">Состояние</string>
+    <!-- Экран настроек: сворачиваемые разделы (заголовок + сводка + шеврон). -->
+    <string name="settings_section_connection">Подключение</string>
+    <string name="settings_section_documents">Документы</string>
+    <string name="settings_section_print">Печать этикеток</string>
+    <string name="settings_section_log">Журнал и диагностика</string>
+    <string name="settings_summary_not_set">не заполнено</string>
+    <string name="settings_summary_documents_none">Перемещение не выбрано</string>
+    <string name="settings_summary_documents">Перемещение: %1$s</string>
+    <string name="settings_summary_print_none">Сервер не задан</string>
+    <string name="settings_summary_sync_idle">Нет неотправленных строк</string>
+    <string name="settings_summary_sync_pending">Неотправленных строк: %1$d</string>
+    <string name="settings_summary_sync_busy">Выполняется…</string>
+    <string name="settings_summary_stock_on">Универсальный поиск включён</string>
+    <string name="settings_summary_stock_off">Универсальный поиск выключен</string>
+    <string name="settings_summary_voice_ready">Модель загружена · заметок: %1$d</string>
+    <string name="settings_summary_voice_missing">Модель не загружена</string>
+    <string name="settings_summary_voice_downloading">Загрузка модели…</string>
+    <string name="settings_summary_voice_error">Ошибка загрузки модели</string>
+    <string name="settings_summary_log">Журнал за 3 суток</string>
     <string name="operation_log_title">Журнал сканирований и отправок</string>
     <string name="operation_log_helper">Хранится 3 суток: время, тип операции, склады, код товара и количество.</string>
     <string name="download_log">Скачать лог</string>
@@ -188,6 +212,17 @@
     <string name="stock_panel_need_code">Сначала введите код или выберите позицию</string>
     <string name="stock_panel_not_found">Позиция «%1$s» не найдена в справочнике остатков</string>
     <string name="stock_directory_empty">Справочник остатков не загружен. Загрузите его в настройках.</string>
+
+    <!-- Ячейки хранения и карточка позиции по долгому нажатию (1.15.0). -->
+    <string name="item_details_title">Позиция</string>
+    <string name="item_details_code">Код: %1$s</string>
+    <string name="item_details_article">Артикул: %1$s</string>
+    <string name="item_details_barcodes">Штрихкоды: %1$s</string>
+    <string name="item_details_stores">Остатки по складам:</string>
+    <string name="item_details_no_stores">Остатков на складах нет.</string>
+    <string name="item_details_cell">ячейка %1$s</string>
+    <string name="item_details_hint">Нажмите, чтобы закрыть</string>
+    <string name="item_long_press_hint">Долгое нажатие — полное название и все склады</string>
 
     <!-- ================================================================ -->
     <!-- Подписи из кода (data/api/ui-модели). Читаются через AppText.get  -->

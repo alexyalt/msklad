@@ -33,16 +33,28 @@ internal class PositionWriter(private val api: MoySkladApi) {
         result
     }
 
-    /** Количества по товарам: сумма по всем строкам документа. */
+    /**
+     * Количества по позициям документа: сумма по строкам одного товара и одной ячейки (`slot`).
+     * Ключ — [BatchPlanner.keyOf]: ссылка на товар, а у списания/оприходования с ячейкой — `товар|ссылка на ячейку`.
+     */
     fun quantities(positions: List<JsonObject>): Map<String, Double> {
         val result = HashMap<String, Double>(positions.size)
         for (position in positions) {
             val href = position.obj("assortment")?.href() ?: continue
             val qty = position.get("quantity")?.asDouble ?: 0.0
-            result[href] = (result[href] ?: 0.0) + qty
+            val key = keyOfPosition(position, href)
+            result[key] = (result[key] ?: 0.0) + qty
         }
         return result
     }
+
+    /** Ключ позиции документа: товар и её ячейка (`slot`), если она у позиции есть. */
+    private fun keyOfPosition(position: JsonObject, href: String): String =
+        BatchPlanner.keyOf(href, slotHrefOf(position))
+
+    /** Ссылка на ячейку позиции из её `slot.meta.href`; пусто — ячейки у позиции нет (перемещение, товар вне ячеек). */
+    private fun slotHrefOf(position: JsonObject): String =
+        position.obj("slot")?.obj("meta")?.str("href")?.takeIf { it.isNotBlank() } ?: ""
 
     /**
      * Записывает пачку целевых количеств: по одному запросу на товар, адресно в его позицию.
@@ -78,17 +90,21 @@ internal class PositionWriter(private val api: MoySkladApi) {
         targets: Map<String, Double>,
         metaTypes: Map<String, String>,
     ): WriteReport {
-        val byHref = existing.groupBy { position -> position.obj("assortment")?.href() ?: "" }
+        val byKey = existing.groupBy { position ->
+            keyOfPosition(position, position.obj("assortment")?.href() ?: "")
+        }
         val duplicates = HashSet<String>()
         val failures = LinkedHashMap<String, String>()
 
-        for ((href, target) in targets) {
-            val rows = byHref[href].orEmpty()
+        for ((key, target) in targets) {
+            val rows = byKey[key].orEmpty()
             val quantity = amountFor(rows, target)
             if (quantity <= 0.0) {
-                duplicates.add(href)
+                duplicates.add(key)
                 continue
             }
+            val href = BatchPlanner.hrefOf(key)
+            val slotHref = BatchPlanner.slotOf(key)
             try {
                 val positionId = rows.firstOrNull()?.str("id")
                 // Ответ на PUT — объект позиции, на POST — массив созданных позиций: общий тип JsonElement.
@@ -99,7 +115,7 @@ internal class PositionWriter(private val api: MoySkladApi) {
                         api.addPosition(
                             type.apiName,
                             id,
-                            newPositionBody(href, metaTypes[href] ?: "product", quantity),
+                            newPositionBody(href, metaTypes[href] ?: "product", quantity, slotHref),
                         )
                     }
                 }
@@ -112,7 +128,7 @@ internal class PositionWriter(private val api: MoySkladApi) {
                 // Нет связи, лимит частоты, отказ в доступе — это не про товар, продолжать нельзя.
                 if (e.abortsBatch || e.isRateLimited) throw e
                 // Отказ по конкретному товару: остальные товары пачки пишем дальше.
-                failures[href] = reasonOf(e)
+                failures[key] = reasonOf(e)
             }
         }
         return WriteReport(duplicates, failures)
@@ -152,11 +168,28 @@ internal class PositionWriter(private val api: MoySkladApi) {
     private fun quantityBody(quantity: Double): JsonObject =
         JsonObject().apply { addProperty("quantity", quantity) }
 
-    /** Тело новой позиции: товар, которого в документе ещё нет, и количество. */
-    private fun newPositionBody(href: String, metaType: String, quantity: Double): JsonObject =
+    /**
+     * Тело новой позиции: товар, которого в документе ещё нет, количество и ячейка хранения (для списания
+     * и оприходования — `slot`). Без ячейки тело прежнее: перемещение и товары вне ячеек.
+     */
+    private fun newPositionBody(href: String, metaType: String, quantity: Double, slotHref: String = ""): JsonObject =
         JsonObject().apply {
             add("assortment", assortmentLink(href, metaType))
             addProperty("quantity", quantity)
+            if (slotHref.isNotBlank()) add("slot", slotLink(slotHref))
+        }
+
+    /** Meta-ссылка на ячейку хранения для поля `slot` позиции списания/оприходования. */
+    private fun slotLink(slotHref: String): JsonObject =
+        JsonObject().apply {
+            add(
+                "meta",
+                JsonObject().apply {
+                    addProperty("href", slotHref)
+                    addProperty("type", "slot")
+                    addProperty("mediaType", "application/json")
+                }
+            )
         }
 
     /** Причина отказа по конкретному товару — так, как её увидит кладовщик в красной строке. */

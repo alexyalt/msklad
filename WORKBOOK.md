@@ -15,9 +15,11 @@
   Один модуль `app` (Kotlin, minSdk 24, compileSdk/targetSdk 34, ViewBinding, Retrofit + Gson + OkHttp,
   CameraX, ML Kit barcode-scanning).
 - Ветка `feat/1.15.0-stock-date-settings` (PR #14) слита в `main` merge-коммитом `48805bc`, сборка main в Actions — success.
-  Активной рабочей ветки нет; следующая задача заводится от `main` 1.16.0.
 - Ветка `feat/1.14.0-voice-notes` слита в `main` merge-коммитом (PR #13, `78eae8d`), сборка main в Actions — success.
-  Ветки `feat/1.15.0-stock-date-settings` и `feat/1.14.0-voice-notes` не удалены — удаление по подтверждению владельца.
+  Активной рабочей ветки нет; следующая задача заводится от `main` 1.16.0.
+- Ветки очищены (по подтверждению владельца): в origin и локально остался только `main`;
+  `feat/1.14.0-voice-notes` (e5120f1) и `feat/1.15.0-stock-date-settings` (611961f) удалены из origin 2027-01-01.
+  Их история осталась в `main` (merge-коммиты `78eae8d`, `48805bc`) и в теге `v1.16.0`.
 - Ветки после приёмки 1.8.1 удалены: в origin и локально остался только `main`. Ветка `feat/1.8.0-hybrid`
   (другой подход к задаче 1.8.0, в `main` не влит) сохранена тегом `archive/feat-1.8.0-hybrid` — восстанавливать
   через `git branch feat/1.8.0-hybrid archive/feat-1.8.0-hybrid`, смешивать с `main` вслепую не нужно.
@@ -920,3 +922,9 @@ sha256 `631ff4d534b98814f6a3e8294d6e06e0380fa5a2a09d67929383cd7f4e34a719` (со�
   По манифесту APK — `ru.msklad.scanner`, versionName 1.16.0, versionCode 29; внутри `lib/arm64-v8a/libtinyasr_jni.so` (1 148 040 байт).
   APK — из артефакта `msklad-debug-apk` зелёной сборки `main`.
 - Обновлено: `WORKBOOK.md` — состояние проекта (1.16.0 / 29) и эта запись.
+
+## Очистка веток (2027-01-01)
+
+- Удалены из origin (и из локальных ссылок pruned) `feat/1.14.0-voice-notes` и `feat/1.15.0-stock-date-settings` —
+  по подтверждению владельца. В origin и локально остался только `main` (`fd306e2`); теги не тронуты.
+- Обновлено: `WORKBOOK.md` — состояние проекта (ветки) и эта запись; коммит в `main`.

@@ -184,7 +184,9 @@ Retrofit 2 + Gson + OkHttp, CameraX + ML Kit barcode, корутины + StateFl
   (`RateLimitInterceptor`).
 - CameraX 1.3.4 + ML Kit barcode-scanning 17.3.0.
 - Сервер печати этикеток (опционально, свой Flask в `labelserver/`).
-- GitHub Actions: сборка `assembleDebug`, публикация APK в релиз `latest` из `main`.
+- GitHub Actions (`.github/workflows/android-ci.yml`): сборка `assembleDebug`, публикация APK в пре-релиз `latest`.
+  Запуск: `push` в `main` (с публикацией), `discussion_comment` с командой `/ci [ветка]` (только артефакт) или `/apk [ветка]`
+  (с публикацией), `workflow_dispatch`. `pull_request` сборку не запускает.
 
 ## Известные ограничения
 - Офлайн-остатки ведутся по складам перемещения (источник/цель); оприходование и списание в офлайне меняют

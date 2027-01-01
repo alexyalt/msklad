@@ -113,6 +113,15 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`. В GitHub Actions (workflow `A
 
 ## Скачать APK
 
-После каждого push в `main` GitHub Actions собирает приложение и публикует файл `msklad-debug.apk` в релиз `latest`: https://github.com/alexyalt/msklad/releases/tag/latest
+Сборка идёт в GitHub Actions (workflow `Android CI`):
+
+- каждый push в `main` — сборка и обновление пре-релиза `latest`: https://github.com/alexyalt/msklad/releases/tag/latest
+- по команде в обсуждении (вкладка Discussions → любой комментарий участника репозитория):
+  - `/ci` — собрать ветку `main`, только артефакт;
+  - `/ci <ветка>` — собрать указанную ветку, только артефакт;
+  - `/apk` или `/apk <ветка>` — собрать и обновить пре-релиз `latest`.
+- вручную: Actions → Android CI → Run workflow.
+
+PR сборку не запускает — ветки проверяются командой в дискуссии. Для своей ветки указывайте её имя явно, например `/apk feat/1.17.0-relocation`.
 
 Скачайте файл на телефон и установите, разрешив установку из неизвестных источников. APK подписан отладочным ключом, предназначен для тестирования. Файл также доступен как артефакт `msklad-debug-apk` на странице запуска Actions (хранится 14 дней).

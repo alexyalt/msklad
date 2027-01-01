@@ -1,26 +1,106 @@
 name: Android CI
 
+# Запуск сборки:
+#  - push в main — сборка и пре-релиз `latest`;
+#  - комментарий в обсуждении с командой `/ci [ветка]` — только сборка (артефакт APK);
+#  - комментарий в обсуждении с командой `/apk [ветка]` — сборка и пре-релиз `latest`;
+#  - ручной запуск (workflow_dispatch) — то же самое через форму.
+# PR больше не запускает сборку: ветки проверяются командой в дискуссии.
 on:
   push:
     branches: [main]
-  pull_request:
+  discussion_comment:
+    types: [created]
   workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Ветка, тег или коммит (пусто — текущая ветка)'
+        required: false
+        default: ''
+      prerelease:
+        description: 'Опубликовать APK в пре-релиз latest'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: android-ci-${{ github.ref }}-${{ github.event.comment.id }}
+  cancel-in-progress: false
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.cmd.outputs.go }}
+      ref: ${{ steps.cmd.outputs.ref }}
+      publish: ${{ steps.cmd.outputs.publish }}
+    steps:
+      - name: Разбор команды запуска
+        id: cmd
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
+          ASSOC: ${{ github.event.comment.author_association }}
+          BODY: ${{ github.event.comment.body }}
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_PUBLISH: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          go=false; ref=main; publish=false
+          case "$EVENT" in
+            push)
+              if [ "$REF" = "refs/heads/main" ]; then go=true; ref=main; publish=true; fi
+              ;;
+            workflow_dispatch)
+              go=true
+              ref="${INPUT_REF:-$REF_NAME}"
+              if [ "$INPUT_PUBLISH" = "true" ] || [ "$INPUT_PUBLISH" = "1" ]; then publish=true; fi
+              ;;
+            discussion_comment)
+              case "$ASSOC" in
+                OWNER|MEMBER|COLLABORATOR) ;;
+                *) echo "Комментарий не от участника репозитория ($ASSOC) — сборка не запускается."; exit 0 ;;
+              esac
+              cmd=""; arg=""
+              while IFS= read -r line; do
+                t="$(printf '%s' "$line" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/^`//; s/`$//')"
+                case "$t" in
+                  /ci|"/ci "*|/apk|"/apk "*)
+                    cmd="${t%% *}"; arg="${t#"$cmd"}"
+                    arg="$(printf '%s' "$arg" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+                    break ;;
+                esac
+              done <<< "$BODY"
+              if [ -n "$arg" ]; then arg="${arg%% *}"; fi
+              if [ -z "$cmd" ]; then echo "В комментарии нет команды /ci или /apk — сборка не запускается."; exit 0 ;;
+              fi
+              case "$arg" in
+                *[!A-Za-z0-9._/-]*) echo "Недопустимые символы в имени ветки: $arg"; exit 1 ;;
+              esac
+              go=true
+              ref="${arg:-main}"
+              if [ "$cmd" = "/apk" ]; then publish=true; fi
+              ;;
+          esac
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "Сборка: go=$go ref=$ref publish=$publish"
+
   build:
+    needs: prepare
+    if: needs.prepare.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
 
       - name: Проверка наличия Gradle-проекта
         id: project
@@ -113,15 +193,21 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Публикация APK в релиз latest
-        if: steps.project.outputs.present == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Публикация APK в пре-релиз latest
+        if: steps.project.outputs.present == 'true' && needs.prepare.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD_REF: ${{ needs.prepare.outputs.ref }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk msklad-debug.apk
+          if [ "$BUILD_REF" = "main" ]; then
+            TITLE="Последняя сборка (debug APK)"
+          else
+            TITLE="Пре-релиз ветки $BUILD_REF (debug APK)"
+          fi
           gh release delete latest --cleanup-tag --yes || true
           gh release create latest msklad-debug.apk \
             --target "$GITHUB_SHA" \
             --prerelease \
-            --title "Последняя сборка (debug APK)" \
-            --notes "Автоматическая сборка из коммита ${GITHUB_SHA::7}. Файл msklad-debug.apk можно скачать и установить на Android."
+            --title "$TITLE" \
+            --notes "Автоматическая сборка из ветки ${BUILD_REF}, коммит ${GITHUB_SHA::7}. Файл msklad-debug.apk можно скачать и установить на Android."

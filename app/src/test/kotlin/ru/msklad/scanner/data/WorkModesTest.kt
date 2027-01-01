@@ -72,7 +72,7 @@ class WorkModesTest {
 
         assertTrue(entry.belongsTo("S1|S2|A1|B1"))
         assertFalse(entry.belongsTo("S1|S2|A2|B1"))
-        assertEquals("B1", entry.moveLine.targetSlotHref)
+        assertEquals("S2/slots/B1", entry.moveLine.targetSlotHref)
         assertEquals(LineOrigin.SCAN, entry.origin)
     }
 

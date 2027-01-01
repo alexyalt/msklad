@@ -229,8 +229,31 @@ private fun OfflineSnapshot.sanitized(): OfflineSnapshot {
             baseline = entry.baseline.numberOrNull(),
             // Ячейка хранения у строки списания/оприходования (1.16.0). Старые строки без неё читаются как раньше.
             slotHref = entry.slotHref.orElse(""),
+            // Поля режима «Перемещения» (1.17.0). Старые строки без них читаются как инвентаризация.
+            moveDocKey = entry.moveDocKey.orElse(""),
+            moveTargetSlotHref = entry.moveTargetSlotHref.orElse(""),
+            moveOrigin = entry.moveOrigin as? LineOrigin,
         )
     }.filter { it.seq > 0L }
+    val safeMoves = moveDocs.objects<MoveDoc>().mapNotNull { doc ->
+        val key = doc.key.orElse("")
+        if (key.isBlank()) return@mapNotNull null
+        MoveDoc(
+            key = key,
+            sourceStoreHref = doc.sourceStoreHref.orElse(""),
+            sourceStoreName = doc.sourceStoreName.orElse(""),
+            targetStoreHref = doc.targetStoreHref.orElse(""),
+            targetStoreName = doc.targetStoreName.orElse(""),
+            sourceSlotHref = doc.sourceSlotHref.orElse(""),
+            sourceSlotName = doc.sourceSlotName.orElse(""),
+            targetSlotHref = doc.targetSlotHref.orElse(""),
+            targetSlotName = doc.targetSlotName.orElse(""),
+            createdAt = doc.createdAt.orElse(0L),
+            remoteId = doc.remoteId.orElse(""),
+            remoteName = doc.remoteName.orElse(""),
+            remoteMoment = doc.remoteMoment.orElse(""),
+        )
+    }
     val maxSeq = safeEntries.maxOfOrNull { it.seq } ?: 0L
     return copy(
         schema = OfflineSnapshot.SCHEMA,
@@ -240,6 +263,7 @@ private fun OfflineSnapshot.sanitized(): OfflineSnapshot {
         entries = safeEntries.sortedBy { it.seq },
         nextSeq = maxOf(nextSeq.orElse(1L), maxSeq + 1),
         slots = safeSlots,
+        moveDocs = safeMoves,
     )
 }
 

@@ -75,6 +75,15 @@ data class JournalEntry(
      * (ячейки позиций перемещения не задаём) или у товара на складе-источнике ячеек нет.
      */
     val slotHref: String = "",
+    /**
+     * Документ перемещения оффлайн-сессии (1.17.0): ключ маршрута [MoveDoc.key], которому принадлежит строка.
+     * Пусто — строка инвентаризации (прежняя логика, один документ на тип). См. [WorkModes.kt].
+     */
+    val moveDocKey: String = "",
+    /** Ячейка склада-получателя у строки перемещения (`…/entity/store/{склад}/slots/{ячейка}`); пусто — без ячейки. */
+    val moveTargetSlotHref: String = "",
+    /** Кто отправил строку: ручной ввод, сканер или авто-подбор; `null` у старых записей — ручной ввод. */
+    val moveOrigin: LineOrigin? = null,
 ) {
     /** id ячейки из [slotHref]; пусто, если ячейки нет. */
     val slotId: String
@@ -115,8 +124,19 @@ data class OfflineSnapshot(
     val nextSeq: Long = 1L,
     /** Ячейки складов-источника и получателя: id, склад, имя. Пусто — ячеек нет. */
     val slots: List<SlotRef> = emptyList(),
+    /**
+     * Документы перемещения оффлайн-сессии (1.17.0): несколько маршрутов в одной сессии.
+     * Пусто — режим «Инвентаризация» (один документ на тип из настроек, как раньше).
+     */
+    val moveDocs: List<MoveDoc> = emptyList(),
 ) {
     val hasBase: Boolean get() = items.isNotEmpty()
+
+    /** Документ перемещения сессии по ключу маршрута; null — такого документа нет. */
+    fun moveDoc(key: String): MoveDoc? = moveDocs.firstOrNull { it.key == key }
+
+    /** Строки журнала, принадлежащие документу перемещения [docKey]; пусто — документ инвентаризации. */
+    fun entriesOf(docKey: String): List<JournalEntry> = entries.filter { it.belongsTo(docKey) }
 
     /** Имя ячейки по её id; пусто, если ячейки в снимке нет. */
     fun slotName(id: String): String = slotsById[id]?.name.orEmpty()

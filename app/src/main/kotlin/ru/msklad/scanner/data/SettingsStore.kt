@@ -25,6 +25,8 @@ data class Settings(
      * Сами данные живут в [StockStore] и грузятся только по кнопке в настройках.
      */
     val stockSearchEnabled: Boolean = false,
+    /** Режим работы приложения (1.17.0): «Инвентаризация» (по умолчанию) или «Перемещения». */
+    val workMode: WorkMode = WorkMode.INVENTORY,
 ) {
     val hasCredentials: Boolean get() = login.isNotBlank() && password.isNotBlank()
 
@@ -58,6 +60,7 @@ class SettingsStore(private val prefs: Prefs) {
         batchSize = prefs.getInt(KEY_BATCH, Settings.DEFAULT_BATCH)
             .coerceIn(Settings.MIN_BATCH, Settings.MAX_BATCH),
         stockSearchEnabled = prefs.getBoolean(KEY_STOCK_SEARCH, false),
+        workMode = WorkMode.fromKey(prefs.getString(KEY_WORK_MODE, null)),
     )
 
     fun save(settings: Settings) {
@@ -70,6 +73,7 @@ class SettingsStore(private val prefs: Prefs) {
         prefs.putBoolean(KEY_INTERNAL_BARCODES, settings.internalBarcodesOnly)
         prefs.putInt(KEY_BATCH, settings.batchSize.coerceIn(Settings.MIN_BATCH, Settings.MAX_BATCH))
         prefs.putBoolean(KEY_STOCK_SEARCH, settings.stockSearchEnabled)
+        prefs.putString(KEY_WORK_MODE, settings.workMode.key)
     }
 
     private companion object {
@@ -82,6 +86,7 @@ class SettingsStore(private val prefs: Prefs) {
         const val KEY_INTERNAL_BARCODES = "internal_barcodes_only"
         const val KEY_BATCH = "batch_size"
         const val KEY_STOCK_SEARCH = "stock_search_enabled"
+        const val KEY_WORK_MODE = "work_mode"
     }
 }
 

@@ -9,16 +9,15 @@
 
 ## Состояние проекта
 
-- `main`, версия **1.14.0** (`versionCode` 27), тег `v1.14.0`, релиз «Версия 1.14.0» с `msklad-1.14.0-debug.apk`
-  (голосовые заметки, этапы 1–2 по `voiceplan.md`).
+- `main`, версия **1.16.0** (`versionCode` 29), тег `v1.16.0`, релиз «Версия 1.16.0» с `msklad-1.16.0-debug.apk`
+  (фильтр по ячейке в списке склада, ячейки в строках и документах списания/оприходования; до этого — 1.15.0: остатки на дату
+  перемещения и сворачиваемые разделы настроек; 1.14.0 — голосовые заметки).
   Один модуль `app` (Kotlin, minSdk 24, compileSdk/targetSdk 34, ViewBinding, Retrofit + Gson + OkHttp,
   CameraX, ML Kit barcode-scanning).
-- Активная ветка `feat/1.15.0-stock-date-settings` (PR #14, не слита в `main`): остатки базы на дату перемещения
-  (`moment` в фильтре `report/stock/all`), сворачиваемые разделы экрана настроек, фильтр по ячейке в списке склада и
-  ячейки в строках и документах списания/оприходования; версия в ветке — **1.16.0** (`versionCode` 29).
+- Ветка `feat/1.15.0-stock-date-settings` (PR #14) слита в `main` merge-коммитом `48805bc`, сборка main в Actions — success.
+  Активной рабочей ветки нет; следующая задача заводится от `main` 1.16.0.
 - Ветка `feat/1.14.0-voice-notes` слита в `main` merge-коммитом (PR #13, `78eae8d`), сборка main в Actions — success.
-  Активной рабочей ветки нет; следующая задача заводится от `main` 1.14.0. Ветка `feat/1.14.0-voice-notes` не удалена —
-  удаление по подтверждению владельца.
+  Ветки `feat/1.15.0-stock-date-settings` и `feat/1.14.0-voice-notes` не удалены — удаление по подтверждению владельца.
 - Ветки после приёмки 1.8.1 удалены: в origin и локально остался только `main`. Ветка `feat/1.8.0-hybrid`
   (другой подход к задаче 1.8.0, в `main` не влит) сохранена тегом `archive/feat-1.8.0-hybrid` — восстанавливать
   через `git branch feat/1.8.0-hybrid archive/feat-1.8.0-hybrid`, смешивать с `main` вслепую не нужно.
@@ -909,3 +908,15 @@ sha256 `631ff4d534b98814f6a3e8294d6e06e0380fa5a2a09d67929383cd7f4e34a719` (со�
   (run 51653851190: тесты, lint, Rust, `.so` arm64-v8a, `assembleDebug`). По манифесту APK: `ru.msklad.scanner`, versionName
   1.16.0, versionCode 29; внутри `lib/arm64-v8a/libtinyasr_jni.so` (1 148 040 байт).
 - Осталось: проверка на устройстве, затем merge PR #14, тег `v1.16.0`, релиз «Версия 1.16.0».
+
+
+## Релиз 1.16.0 (2027-01-01)
+
+- CI на `main` (`48805bc5dc0a59d137aa0eb35709c5bf0d43807e`, push) — success: `testDebugUnitTest`, `lintDebug`, Rust + `.so` arm64-v8a,
+  `assembleDebug`, публикация `latest`; артефакт `msklad-debug-apk` (17 953 784 байта, digest `sha256:4ef5df61…`).
+- Опубликовано: тег `v1.16.0` → `48805bc`, релиз «Версия 1.16.0»
+  https://github.com/alexyalt/msklad/releases/tag/v1.16.0, ассет `msklad-1.16.0-debug.apk` — 31 340 670 байт,
+  sha256 `f873dda52c362ffc21ab3be528e28309533f91a3b928daded9907b598922b2dc` (совпал с digest ассета).
+  По манифесту APK — `ru.msklad.scanner`, versionName 1.16.0, versionCode 29; внутри `lib/arm64-v8a/libtinyasr_jni.so` (1 148 040 байт).
+  APK — из артефакта `msklad-debug-apk` зелёной сборки `main`.
+- Обновлено: `WORKBOOK.md` — состояние проекта (1.16.0 / 29) и эта запись.

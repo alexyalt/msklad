@@ -75,7 +75,7 @@ jobs:
                 esac
               done <<< "$BODY"
               if [ -n "$arg" ]; then arg="${arg%% *}"; fi
-              if [ -z "$cmd" ]; then echo "В комментарии нет команды /ci или /apk — сборка не запускается."; exit 0 ;;
+              if [ -z "$cmd" ]; then echo "В комментарии нет команды /ci или /apk — сборка не запускается."; exit 0
               fi
               case "$arg" in
                 *[!A-Za-z0-9._/-]*) echo "Недопустимые символы в имени ветки: $arg"; exit 1 ;;

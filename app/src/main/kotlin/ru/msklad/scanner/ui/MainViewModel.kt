@@ -32,6 +32,7 @@ import ru.msklad.scanner.data.StockDirectory
 import ru.msklad.scanner.data.StockItem
 import ru.msklad.scanner.data.StorePicker
 import ru.msklad.scanner.data.formatQuantity
+import ru.msklad.scanner.data.WorkMode
 
 /**
  * Модель главного экрана в режиме «только офлайн».
@@ -80,6 +81,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app), JournalHost, Netw
     private val _stockSearchEnabled = MutableStateFlow(screenSettings.current.stockSearchEnabled)
     val stockSearchEnabled: StateFlow<Boolean> = _stockSearchEnabled
 
+    /** Режим работы приложения (1.17.0): «Инвентаризация» или «Перемещения». */
+    private val _workMode = MutableStateFlow(screenSettings.current.workMode)
+    val workMode: StateFlow<WorkMode> = _workMode
+
     private val _lastSyncAt = MutableStateFlow(store.lastSyncAt())
     val lastSyncAt: StateFlow<Long> = _lastSyncAt
 
@@ -121,6 +126,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app), JournalHost, Netw
     }
 
     fun setStockSearchEnabled(enabled: Boolean) = screenSettings.setStockSearchEnabled(enabled)
+
+    /** Режим работы из настроек: сохраняется сразу, главный экран перечитывает его в onResume. */
+    fun setWorkMode(mode: WorkMode) = screenSettings.setWorkMode(mode)
 
     /** Позиция тяжёлого справочника по тому, что введено в поле кода (штрихкод, код, артикул, название). */
     fun findStockItem(query: String): StockItem? = screenSettings.findStockItem(query)
@@ -266,6 +274,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app), JournalHost, Netw
     override fun clearInput() { _clearInput.trySend(Unit) }
     override val currentStockDirectory: StockDirectory get() = _stockDirectory.value
     override fun setStockSearchEnabledValue(enabled: Boolean) { _stockSearchEnabled.value = enabled }
+    override fun setWorkModeValue(mode: WorkMode) { _workMode.value = mode }
     override fun setDocsValue(docs: Map<DocumentType, DocInfo>) { _docs.value = docs }
     override fun setSnapshotValue(snapshot: OfflineSnapshot) { _snapshot.value = snapshot }
     override fun setDocTypeValue(type: DocumentType) { _docType.value = type }

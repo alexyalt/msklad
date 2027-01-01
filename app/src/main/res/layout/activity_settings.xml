@@ -40,6 +40,78 @@
                 android:text="@string/settings_hint"
                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
+            <!-- ======================= Режим работы (1.17.0) ======================= -->
+            <LinearLayout
+                android:id="@+id/sectionModeHeader"
+                style="@style/SettingsSectionHeader">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/settings_section_mode"
+                        android:textAppearance="?attr/textAppearanceTitleMedium" />
+
+                    <TextView
+                        android:id="@+id/summaryMode"
+                        style="@style/SettingsSectionSummary" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/sectionModeChevron"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_expand_more" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/sectionModeContent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <RadioGroup
+                    android:id="@+id/modeGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <RadioButton
+                        android:id="@+id/modeInventory"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:text="@string/settings_mode_inventory"
+                        android:textSize="16sp" />
+
+                    <RadioButton
+                        android:id="@+id/modeRelocation"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:text="@string/settings_mode_relocation"
+                        android:textSize="16sp" />
+                </RadioGroup>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp"
+                    android:text="@string/settings_mode_helper"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="@color/text_secondary" />
+            </LinearLayout>
+
+            <View style="@style/SettingsSectionDivider" />
+
             <!-- ======================= Подключение ======================= -->
             <LinearLayout
                 android:id="@+id/sectionConnectionHeader"

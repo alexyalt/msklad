@@ -134,6 +134,12 @@
     <string name="error_batch">Пакет — целое число от 1 до 500</string>
     <string name="settings_status">Состояние</string>
     <!-- Экран настроек: сворачиваемые разделы (заголовок + сводка + шеврон). -->
+    <string name="settings_section_mode">Режим работы</string>
+    <string name="settings_mode_inventory">Инвентаризация</string>
+    <string name="settings_mode_relocation">Перемещения</string>
+    <string name="settings_mode_helper">Инвентаризация — один склад-источник и один склад-получатель. Перемещения — несколько документов перемещения за сессию по разным складам и ячейкам.</string>
+    <string name="settings_summary_mode_inventory">Инвентаризация</string>
+    <string name="settings_summary_mode_relocation">Перемещения</string>
     <string name="settings_section_connection">Подключение</string>
     <string name="settings_section_documents">Документы</string>
     <string name="settings_section_print">Печать этикеток</string>

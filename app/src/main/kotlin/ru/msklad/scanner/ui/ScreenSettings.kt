@@ -14,6 +14,7 @@ import ru.msklad.scanner.data.StockDirectory
 import ru.msklad.scanner.data.StockItem
 import ru.msklad.scanner.data.StockStore
 import ru.msklad.scanner.data.StorePicker
+import ru.msklad.scanner.data.WorkMode
 
 /**
  * Состояние экрана, которое нужно настройкам и выборкам главного экрана (вынесено из
@@ -25,6 +26,7 @@ interface SettingsHost {
     val currentStockDirectory: StockDirectory
 
     fun setStockSearchEnabledValue(enabled: Boolean)
+    fun setWorkModeValue(mode: WorkMode)
     fun setDocsValue(docs: Map<DocumentType, DocInfo>)
     fun setSnapshotValue(snapshot: OfflineSnapshot)
     fun setDocTypeValue(type: DocumentType)
@@ -53,6 +55,7 @@ class ScreenSettings(
     fun reload() {
         current = settingsStore.load()
         host.setStockSearchEnabledValue(current.stockSearchEnabled)
+        host.setWorkModeValue(current.workMode)
         host.setDocsValue(store.loadDocs())
         host.setSnapshotValue(store.load())
     }
@@ -79,6 +82,17 @@ class ScreenSettings(
     fun findStockItem(query: String): StockItem? = host.currentStockDirectory.find(query)
 
     fun setScannerOn(on: Boolean) = host.setScannerOnValue(on)
+
+    /**
+     * Режим работы (1.17.0): выбор на экране настроек сохраняется сразу, как и переключатель
+     * универсального поиска, — возврат в сканер не требует «Начать».
+     */
+    fun setWorkMode(mode: WorkMode) {
+        if (current.workMode == mode) return
+        current = current.copy(workMode = mode)
+        settingsStore.save(current)
+        host.setWorkModeValue(mode)
+    }
 
     fun documentName(type: DocumentType): String =
         host.currentDocs[type]?.name?.takeIf { it.isNotBlank() } ?: current.documentNumber(type)

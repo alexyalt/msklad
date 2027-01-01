@@ -30,6 +30,7 @@ import ru.msklad.scanner.data.OfflineSnapshot
 import ru.msklad.scanner.data.PrintServerAddress
 import ru.msklad.scanner.data.Settings
 import ru.msklad.scanner.data.SettingsStore
+import ru.msklad.scanner.data.WorkMode
 import ru.msklad.scanner.data.formatDocMoment
 import ru.msklad.scanner.databinding.ActivitySettingsBinding
 import ru.msklad.scanner.voice.VoiceModelState
@@ -70,7 +71,7 @@ class SettingsActivity : AppCompatActivity() {
     private val expandedSections = mutableSetOf<SettingsSection>()
 
     /** Разделы экрана настроек в порядке сверху вниз. */
-    private enum class SettingsSection { CONNECTION, DOCUMENTS, PRINT, SYNC, STOCK, VOICE, LOG }
+    private enum class SettingsSection { MODE, CONNECTION, DOCUMENTS, PRINT, SYNC, STOCK, VOICE, LOG }
 
     /** Элементы сворачиваемого раздела: заголовок, содержимое, шеврон и сводка в заголовке. */
     private data class SectionViews(
@@ -126,6 +127,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.printServerEdit.setText(saved.printServer)
             binding.internalBarcodeSwitch.isChecked = saved.internalBarcodesOnly
             binding.stockSearchSwitch.isChecked = saved.stockSearchEnabled
+            binding.modeGroup.check(if (saved.workMode == WorkMode.RELOCATION) R.id.modeRelocation else R.id.modeInventory)
         }
         binding.versionText.text =
             getString(R.string.app_version, packageManager.getPackageInfo(packageName, 0).versionName)
@@ -148,6 +150,12 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
+        // Режим работы (1.17.0): сохраняется сразу, как и универсальный поиск.
+        binding.modeGroup.setOnCheckedChangeListener { _, checkedId ->
+            main.setWorkMode(if (checkedId == R.id.modeRelocation) WorkMode.RELOCATION else WorkMode.INVENTORY)
+            renderModeSummary()
+        }
+
         // Сводки в заголовках разделов видны и в свёрнутом виде, обновляются по ходу ввода.
         binding.loginEdit.doAfterTextChanged { renderConnectionSummary() }
         binding.moveEdit.doAfterTextChanged { renderDocumentsSummary() }
@@ -156,6 +164,7 @@ class SettingsActivity : AppCompatActivity() {
         renderDocumentsSummary()
         renderPrintSummary()
         renderStockSummary(binding.stockSearchSwitch.isChecked)
+        renderModeSummary()
 
         cachedDocs.putAll(viewModel.cachedDocs())
         for (type in DocumentType.values()) setupDocRow(type)
@@ -271,6 +280,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         renderOfflineLines(viewModel.savedSummary())
+        renderModeSummary()
         viewModel.refreshVoiceModel()
         renderVoiceNotes()
     }
@@ -494,6 +504,11 @@ class SettingsActivity : AppCompatActivity() {
             internalBarcodesOnly = binding.internalBarcodeSwitch.isChecked,
             batchSize = saved.batchSize,
             stockSearchEnabled = binding.stockSearchSwitch.isChecked,
+            workMode = if (binding.modeGroup.checkedRadioButtonId == R.id.modeRelocation) {
+                WorkMode.RELOCATION
+            } else {
+                WorkMode.INVENTORY
+            },
         )
     }
 
@@ -529,6 +544,12 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun sectionViews(section: SettingsSection): SectionViews = when (section) {
+        SettingsSection.MODE -> SectionViews(
+            binding.sectionModeHeader,
+            binding.sectionModeContent,
+            binding.sectionModeChevron,
+            binding.summaryMode,
+        )
         SettingsSection.CONNECTION -> SectionViews(
             binding.sectionConnectionHeader,
             binding.sectionConnectionContent,
@@ -640,6 +661,14 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     /** Остатки по складам: включён ли универсальный поиск. */
+    /** Режим работы: «Инвентаризация» или «Перемещения» в сводке раздела. */
+    private fun renderModeSummary() {
+        val relocation = binding.modeGroup.checkedRadioButtonId == R.id.modeRelocation
+        sectionViews(SettingsSection.MODE).summary.text = getString(
+            if (relocation) R.string.settings_summary_mode_relocation else R.string.settings_summary_mode_inventory,
+        )
+    }
+
     private fun renderStockSummary(checked: Boolean) {
         sectionViews(SettingsSection.STOCK).summary.text = getString(
             if (checked) R.string.settings_summary_stock_on else R.string.settings_summary_stock_off,
